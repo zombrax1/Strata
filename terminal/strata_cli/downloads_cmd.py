@@ -29,6 +29,13 @@ def add_parsers(sp) -> None:
     add.add_argument("--optional", action="store_true", help="also the optional files (picture reader, draft layer, Loop)")
     add.add_argument("--owner-pid", type=int, default=None, help="stop the downloads when this process ends (the app host)")
     add.add_argument("--output", choices=("human", "json"), default="human")
+    hub = ds.add_parser("add-hub", help="download one size of a Hugging Face repository (strata models files REPO lists them)")
+    hub.add_argument("repo", metavar="OWNER/NAME")
+    hub.add_argument("--revision", required=True, help="the commit the size was listed at (strata models files shows it)")
+    hub.add_argument("--choice", required=True, metavar="ID", help="the size's id, as strata models files shows it")
+    hub.add_argument("--dest", required=True, metavar="FOLDER", help="the folder the model goes in (a folder <owner>--<name> is made in it)")
+    hub.add_argument("--owner-pid", type=int, default=None, help="stop the downloads when this process ends (the app host)")
+    hub.add_argument("--output", choices=("human", "json"), default="human")
     for name in ("pause", "resume", "cancel"):
         one = ds.add_parser(name, help=f"{name} one download")
         one.add_argument("id")
@@ -92,6 +99,17 @@ def run(a: argparse.Namespace) -> int:
         except ValueError as exc:
             return fail(str(exc))
         return out({"item": item}, f"Queued {item['title']}: {gb(item['total_bytes'])} to {scan['write_to']}")
+    if cmd == "add-hub":
+        from strata_cli import hub_files
+        from strata_control import acquisition
+        try:
+            planned = hub_files.plan(a.repo, a.revision, a.choice, a.dest)
+            item = svc.add(planned["title"], planned["files"], family="hub", model=planned["choice"], owner_pid=a.owner_pid,
+                           then={"use": planned["first"], "folder": planned["folder"]})
+        except (hub_files.HubError, acquisition.AcquisitionRefused, ValueError) as exc:
+            return fail(str(exc))
+        return out({"item": item, "folder": planned["folder"], "first": planned["first"]},
+                   f"Queued {item['title']}: {gb(item['total_bytes'])} to {planned['folder']}")
     try:
         if cmd == "pause":
             item = svc.pause(a.id)

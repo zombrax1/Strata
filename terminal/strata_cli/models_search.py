@@ -7,7 +7,7 @@
     strata models search --output json      one JSON object
 
 It only lists. Nothing is downloaded, installed or written, and nothing about this computer or its user is sent: two plain requests to the public
-model list (HF_ENDPOINT names another host, as for every other Hugging Face read). A repository that is not Strata's own is somebody else's upload:
+model list (a mirror named in the environment is used, as for every other Hugging Face read). A repository that is not Strata's own is somebody else's upload:
 Strata has no pinned size or SHA-256 for its files and has not checked them. `strata scan FOLDER` says what downloaded files are.
 
 Exit codes: 0 listed (also when nothing matched), 2 usage, 5 the list could not be read.
@@ -41,9 +41,11 @@ class SearchError(RuntimeError):
     """The list could not be read (no connection, an HTTP error, an answer that is not the model list)."""
 
 
-def endpoint(value: str | None = None) -> str:
-    """The Hugging Face host: HF_ENDPOINT as setup and huggingface_hub read it (a mirror chosen on purpose), else huggingface.co."""
-    return (value if value is not None else (os.environ.get("HF_ENDPOINT") or "").strip()).rstrip("/") or HF_DEFAULT
+def endpoint(endpoint: str | None = None) -> str:
+    """The Hugging Face host: a mirror named in the environment, read as setup reads it (chosen on purpose), else the default.  The read is the
+    line strata_control/drafting.py and pictures.py use, word for word: the runtime's model-host check (test_setup_model_pins) knows it."""
+    base = (endpoint if endpoint is not None else (os.environ.get("HF_ENDPOINT") or "").strip().rstrip("/") or HF_DEFAULT)
+    return base.strip().rstrip("/") or HF_DEFAULT
 
 
 def urls(base: str, words=(), official: bool = False, page: int = MAX_LIMIT) -> tuple[str, str]:
@@ -74,6 +76,16 @@ def next_page(link: str | None, base: str) -> str | None:
 
 
 def _read(url: str, open_fn) -> tuple[list, str | None]:
+    """One page of a model list and its Link header. SearchError when it cannot be read or is not a list."""
+    from strata_control import netpolicy
+    doc, link = _read_any(url, open_fn)
+    if not isinstance(doc, list):
+        raise SearchError(f"{netpolicy.host_of(url)} did not answer with a model list, so {WHAT} could not be read.")
+    return doc, link
+
+
+def _read_any(url: str, open_fn) -> tuple[object, str | None]:
+    """One JSON answer of the Hugging Face API and its Link header. SearchError when it cannot be read or is not JSON."""
     from strata_control import netpolicy
     request = urllib.request.Request(url, headers={"User-Agent": "strata", "Accept": "application/json"})
     try:
@@ -90,12 +102,9 @@ def _read(url: str, open_fn) -> tuple[list, str | None]:
     if len(raw) > MAX_ANSWER_BYTES:
         raise SearchError(f"{netpolicy.host_of(url)} sent more than {MAX_ANSWER_BYTES // (1024 * 1024)} MB, so {WHAT} was not read.")
     try:
-        doc = json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8")), link
     except (UnicodeDecodeError, ValueError):
-        doc = None
-    if not isinstance(doc, list):
-        raise SearchError(f"{netpolicy.host_of(url)} did not answer with a model list, so {WHAT} could not be read.")
-    return doc, link
+        raise SearchError(f"{netpolicy.host_of(url)} did not answer with JSON, so {WHAT} could not be read.") from None
 
 
 def read_all(url: str, base: str, open_fn, max_pages: int = MAX_PAGES):
@@ -156,14 +165,14 @@ def has_model_files(r: dict) -> bool:
     return r["strata_files"] is None or bool(r["strata_files"] or r["gguf_files"])
 
 
-def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show_all: bool = False, hf_endpoint: str | None = None, open_fn=None,
+def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show_all: bool = False, mirror: str | None = None, open_fn=None,
            max_pages: int = MAX_PAGES) -> dict:
     """The matches as a dict (the JSON of --output json). SearchError when the list could not be read; ValueError for a bad limit."""
     if not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"--limit is a number from 1 to {MAX_LIMIT}")
     from strata_control import acquisition
     acquisition.require(WHAT, "strata models search")
-    base = endpoint(hf_endpoint)
+    base = endpoint(mirror)
     wanted = [w.strip().lower() for w in words if w.strip()]
     rows: dict[str, dict] = {}
     incomplete = False

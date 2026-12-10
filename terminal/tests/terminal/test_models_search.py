@@ -78,13 +78,13 @@ LOW = repo("strata-engine/Rare-Strata", tags=["strata"], files=["Rare.strata"], 
 class Paging(unittest.TestCase):
     def test_a_match_below_the_first_page_is_found(self):
         net = Pages(CROWD + [LOW])
-        got = MS.search(["rare"], open_fn=net, hf_endpoint="")
+        got = MS.search(["rare"], open_fn=net, mirror="")
         self.assertEqual([r["repo"] for r in got["repositories"]], ["strata-engine/Rare-Strata"])
         self.assertTrue(got["complete"])
 
     def test_official_and_words_are_sent_with_the_request(self):
         net = Pages(CROWD + [LOW])
-        got = MS.search(["rare", "x"], official=True, open_fn=net, hf_endpoint="")
+        got = MS.search(["rare", "x"], official=True, open_fn=net, mirror="")
         self.assertEqual(got["repositories"], [])           # "x" is not in the name
         queries = [urllib.parse.parse_qs(urllib.parse.urlsplit(u).query) for u in net.urls]
         self.assertTrue(all(q["author"] == ["strata-engine"] for q in queries))
@@ -92,20 +92,20 @@ class Paging(unittest.TestCase):
         self.assertEqual(len(net.urls), 2)                   # one page each: the author filter leaves one repository
 
     def test_every_page_is_read_and_joined(self):
-        got = MS.search(open_fn=Pages(CROWD + [LOW]), limit=100, hf_endpoint="")
+        got = MS.search(open_fn=Pages(CROWD + [LOW]), limit=100, mirror="")
         self.assertEqual(got["repository_count"] + got["more"], 151)
         self.assertEqual(got["repositories"][0]["repo"], "strata-engine/Rare-Strata")   # official first, whatever its downloads
 
     def test_a_list_cut_at_the_page_cap_says_so(self):
-        got = MS.search(["nothing"], open_fn=Pages(CROWD + [LOW], size=10), hf_endpoint="", max_pages=2)
+        got = MS.search(["nothing"], open_fn=Pages(CROWD + [LOW], size=10), mirror="", max_pages=2)
         self.assertFalse(got["complete"])
         self.assertIn("there may be more further down", MS.words(got))
-        got = MS.search(open_fn=Pages(CROWD, size=10), hf_endpoint="", max_pages=2)
+        got = MS.search(open_fn=Pages(CROWD, size=10), mirror="", max_pages=2)
         self.assertIn("a less downloaded match may be missing", MS.words(got))
 
     def test_a_next_link_to_another_host_is_not_followed(self):
         net = Pages(CROWD + [LOW], next_host="https://elsewhere.example")
-        got = MS.search(open_fn=net, hf_endpoint="")
+        got = MS.search(open_fn=net, mirror="")
         self.assertEqual(len(net.urls), 2)
         self.assertTrue(all(u.startswith("https://huggingface.co/") for u in net.urls))
         self.assertFalse(got["complete"])                    # not read, so not claimed
@@ -140,7 +140,7 @@ class Rows(unittest.TestCase):
 class Search(unittest.TestCase):
     def test_both_reads_are_joined_official_first_then_by_downloads(self):
         net = Net(tagged=[TAGGED, OFFICIAL], named=[NAMED, OFFICIAL, NO_FILES, UNRELATED])
-        got = MS.search(open_fn=net, hf_endpoint="")
+        got = MS.search(open_fn=net, mirror="")
         self.assertEqual([r["repo"] for r in got["repositories"]], ["strata-engine/Qwen4-35B-A3B-Strata", "someone/Tiny-Tune", "other/qwen4-strata-merge"])
         self.assertEqual((got["hidden_without_model_files"], got["downloaded"], got["more"]), (1, False, 0))
         self.assertEqual(len(net.urls), 2)
@@ -148,15 +148,15 @@ class Search(unittest.TestCase):
             self.assertTrue(url.startswith("https://huggingface.co/api/models?"), url)
 
     def test_all_shows_the_matches_without_model_files(self):
-        got = MS.search(open_fn=Net(named=[NO_FILES]), show_all=True, hf_endpoint="")
+        got = MS.search(open_fn=Net(named=[NO_FILES]), show_all=True, mirror="")
         self.assertEqual([r["repo"] for r in got["repositories"]], ["lab/substrata-bert"])
 
     def test_words_official_and_limit_narrow_the_list(self):
         net = Net(tagged=[TAGGED, OFFICIAL], named=[NAMED])
-        self.assertEqual([r["repo"] for r in MS.search(["QWEN4"], open_fn=net, hf_endpoint="")["repositories"]],
+        self.assertEqual([r["repo"] for r in MS.search(["QWEN4"], open_fn=net, mirror="")["repositories"]],
                          ["strata-engine/Qwen4-35B-A3B-Strata", "other/qwen4-strata-merge"])
-        self.assertEqual([r["repo"] for r in MS.search(official=True, open_fn=net, hf_endpoint="")["repositories"]], ["strata-engine/Qwen4-35B-A3B-Strata"])
-        one = MS.search(limit=1, open_fn=net, hf_endpoint="")
+        self.assertEqual([r["repo"] for r in MS.search(official=True, open_fn=net, mirror="")["repositories"]], ["strata-engine/Qwen4-35B-A3B-Strata"])
+        one = MS.search(limit=1, open_fn=net, mirror="")
         self.assertEqual((one["repository_count"], one["more"]), (1, 2))
         for bad in (0, 101):
             with self.assertRaises(ValueError):
@@ -171,7 +171,7 @@ class Search(unittest.TestCase):
 
     def test_the_request_says_nothing_about_the_person(self):
         net = Net()
-        MS.search(open_fn=net, hf_endpoint="")
+        MS.search(open_fn=net, mirror="")
         self.assertEqual({k.lower() for k in net.headers}, {"user-agent", "accept"})
         self.assertEqual(net.headers["User-agent"], "strata")
 
@@ -180,9 +180,9 @@ class Search(unittest.TestCase):
         for fail in (urllib.error.HTTPError("u", 404, "no", {}, io.BytesIO()), ConnectionRefusedError(111, "refused")):
             with memory, mock.patch.object(netpolicy, "REFUSALS", mock.Mock(refused_recently=lambda key: False)):
                 with self.assertRaises(MS.SearchError):
-                    MS.search(open_fn=Net(fail=fail), hf_endpoint="")
+                    MS.search(open_fn=Net(fail=fail), mirror="")
         with self.assertRaises(MS.SearchError):
-            MS.search(open_fn=lambda request, timeout=None: io.BytesIO(b'{"error": "x"}'), hf_endpoint="")
+            MS.search(open_fn=lambda request, timeout=None: io.BytesIO(b'{"error": "x"}'), mirror="")
 
     def test_it_is_refused_where_acquiring_is_forbidden(self):
         net = Net()

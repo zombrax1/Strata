@@ -20,6 +20,10 @@ from pathlib import Path
 
 def urls_for(setup, spec: dict, f: dict) -> list[str]:
     """Where one file of a scan comes from, from its key "family|model|role|name" (the sources are the product's own tables, never in the scan's output)."""
+    if str(f.get("key") or "").startswith("hub|"):          # a size chosen in "Find models on Hugging Face" (strata_cli/hub_files.py): its repository at a commit
+        from strata_cli import hub_files
+        url = hub_files.url_of(f["key"])
+        return [url] if url else []
     parts = str(f.get("key") or "").split("|")
     family, model, role = (parts[0], parts[1], parts[2]) if len(parts) >= 4 else (spec.get("family"), spec.get("model"), f.get("role"))
     name = f["name"]

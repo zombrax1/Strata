@@ -27,9 +27,29 @@
 .hub-search__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .hub-search__rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--st-line); }
 .hub-search__rows li > p { grid-column: 1; margin: 2px 0 0; }
-.hub-search__rows li > .st-btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.hub-search__rows li > .hub-search__row-actions { grid-column: 2; grid-row: 1 / span 2; align-self: center; display: inline-flex; gap: 4px; }
 .hub-search__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .hub-search__name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-search__official { background: var(--st-accent-tint); color: var(--st-accent-text); }
 .hub-search__note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; color: var(--st-ink-soft); }
 .hub-search__note .st-icon { flex: none; margin-top: 2px; }
+/* One repository: its sizes, one to pick, and its download. */
+.hub-repo__head { margin-bottom: 10px; }
+.hub-repo__head .hub-search__name { margin: 6px 0 2px; }
+.hub-repo__back .st-icon { transform: rotate(90deg); }
+.hub-sizes { display: grid; gap: 6px; max-height: min(44vh, 380px); overflow: auto; margin-bottom: 10px; }
+.hub-size { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; text-align: start; font: inherit; color: inherit; background: transparent; border: 1px solid var(--st-line); border-radius: 10px; cursor: pointer; }
+.hub-size:hover:not(:disabled) { border-color: color-mix(in srgb, var(--st-accent) 45%, var(--st-line)); }
+.hub-size:focus-visible { outline: 2px solid var(--st-accent); outline-offset: 2px; }
+.hub-size[data-picked] { border-color: var(--st-accent); background: var(--st-accent-tint); }
+.hub-size:disabled { cursor: default; opacity: .6; }
+.hub-size__dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--st-line); }
+.hub-size[data-picked] .hub-size__dot { border-color: var(--st-accent); background: radial-gradient(var(--st-accent) 0 3px, transparent 4px); }
+.hub-size__main { display: grid; gap: 1px; min-width: 0; }
+.hub-size__main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-size__bytes { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-repo__download { margin: 0 0 10px; padding: 0; list-style: none; min-width: 0; }
+.hub-repo__download > li { min-width: 0; }
+.hub-repo__folder { flex: 1 1 0; min-width: 0; max-width: 260px; margin-inline-end: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-repo__download .dl-row__head > * { min-width: 0; overflow-wrap: anywhere; }
+.hub-repo__download .dl-row__head > :last-child:not(:first-child) { flex: none; white-space: nowrap; overflow-wrap: normal; }

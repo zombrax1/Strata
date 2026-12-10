@@ -49,9 +49,16 @@ hardware drivers. Models and updates need an internet connection to download.
 
 To look for other Strata models, choose **Find models on Hugging Face…** in **Models**. It lists the model repositories
 that have the tag `strata` or "strata" in their name, Strata's own first, with their `.strata` and `.gguf` files,
-downloads and licence. **Open page** opens one in your browser. Nothing is downloaded from this list. A repository
-marked **Community** is somebody else's upload that Strata has not checked: download its files yourself, then choose
-**Use local model files** to see what they are. The Terminal has the same list: `strata models search`.
+downloads and licence. **Open page** opens one in your browser. Nothing is downloaded from this list.
+
+**Choose a size** shows the sizes in one repository: each `.gguf` build (split files count as one) and each `.strata`
+file, smallest first, with its download size. Pick one and press **Download**. The files go into your models folder,
+in a folder named after the repository, with the same progress, pause and resume as other downloads. Strata checks
+each file against the SHA-256 that Hugging Face publishes for it, and offers no size without one. When the download is
+done, **Use this model** checks the files the way **Use local model files** does. A repository marked **Community** is
+somebody else's upload: Strata checks that the files are the published ones, not what is in them. Strata's own models
+are downloaded from the model list instead, and a repository that asks for an access request cannot be downloaded
+here. The Terminal has the same steps: `strata models search`, `strata models files` and `strata downloads add-hub`.
 
 The `strata-engine-…` and `strata-control-…` archives on the release page are components, not installers. The
 installer is the same file for a first install and for an update. There is no Intel desktop installer yet; Intel Arc
