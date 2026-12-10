@@ -27,6 +27,7 @@ WORD = "strata"                              # the tag, and the part of a name
 OFFICIAL_OWNER = "strata-engine"             # the account of Strata's own model repositories (terminal/data/*-sources.json)
 DEFAULT_LIMIT = 30
 MAX_LIMIT = 100                              # one page of the model list
+MAX_PAGES = 10                               # pages followed per read (1,000 repositories): past that the list says it may be incomplete
 MAX_ANSWER_BYTES = 16 * 1024 * 1024
 CONNECT_LIMITS = (12.0,)                     # one try: a list a person asked for, not a download
 WHAT = "the list of Strata models on Hugging Face"
@@ -45,19 +46,41 @@ def endpoint(value: str | None = None) -> str:
     return (value if value is not None else (os.environ.get("HF_ENDPOINT") or "").strip()).rstrip("/") or HF_DEFAULT
 
 
-def urls(base: str, limit: int) -> tuple[str, str]:
-    """The two reads: the repositories tagged `strata`, and those with "strata" in the name."""
-    common = {"full": "true", "sort": "downloads", "direction": "-1", "limit": str(limit)}
-    return (f"{base}/api/models?" + urllib.parse.urlencode({"filter": WORD, **common}),
+def urls(base: str, words=(), official: bool = False, page: int = MAX_LIMIT) -> tuple[str, str]:
+    """The two reads: the repositories tagged `strata`, and those with "strata" in the name.  The filters the model list itself takes are sent
+    with them, so a match is not lost behind more downloaded repositories: --official as the author, and for the tag read the longest of the
+    words as the name search.  The name read already searches for "strata", so its other words are checked here, on every page it returns."""
+    common = {"full": "true", "sort": "downloads", "direction": "-1", "limit": str(page)}
+    if official:
+        common["author"] = OFFICIAL_OWNER
+    tagged = {"filter": WORD, **common}
+    longest = max((w for w in words if w), key=len, default="")
+    if longest:
+        tagged["search"] = longest
+    return (f"{base}/api/models?" + urllib.parse.urlencode(tagged),
             f"{base}/api/models?" + urllib.parse.urlencode({"search": WORD, **common}))
 
 
-def _read(url: str, open_fn) -> list:
+_NEXT = re.compile(r'<([^<>\s]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
+
+
+def next_page(link: str | None, base: str) -> str | None:
+    """The next page from a Link header, only on the host that answered (a link to anywhere else is not followed)."""
+    m = _NEXT.search(link or "")
+    if not m:
+        return None
+    url, home = urllib.parse.urlsplit(m.group(1)), urllib.parse.urlsplit(base)
+    return m.group(1) if (url.scheme, url.netloc.lower()) == (home.scheme, home.netloc.lower()) else None
+
+
+def _read(url: str, open_fn) -> tuple[list, str | None]:
     from strata_control import netpolicy
     request = urllib.request.Request(url, headers={"User-Agent": "strata", "Accept": "application/json"})
     try:
         with netpolicy.open_url(open_fn or netpolicy.urlopen, request, limits=CONNECT_LIMITS) as answer:
             raw = answer.read(MAX_ANSWER_BYTES + 1)
+            headers = getattr(answer, "headers", None)
+            link = headers.get("Link") if headers is not None else None
     except netpolicy.NetFailure as exc:
         raise SearchError(str(exc)) from None
     except urllib.error.HTTPError as exc:
@@ -72,7 +95,21 @@ def _read(url: str, open_fn) -> list:
         doc = None
     if not isinstance(doc, list):
         raise SearchError(f"{netpolicy.host_of(url)} did not answer with a model list, so {WHAT} could not be read.")
-    return doc
+    return doc, link
+
+
+def read_all(url: str, base: str, open_fn, max_pages: int = MAX_PAGES):
+    """Every entry of one read, page after page.  Also True when the last page still named a next one (the read stopped at max_pages)."""
+    entries: list = []
+    for _ in range(max_pages):
+        doc, link = _read(url, open_fn)
+        entries += doc
+        if not doc or not _NEXT.search(link or ""):
+            return entries, False
+        url = next_page(link, base)
+        if url is None:                     # a next page on another host: not followed, so the list may be incomplete
+            return entries, True
+    return entries, True
 
 
 def _count(value) -> int:
@@ -119,17 +156,21 @@ def has_model_files(r: dict) -> bool:
     return r["strata_files"] is None or bool(r["strata_files"] or r["gguf_files"])
 
 
-def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show_all: bool = False, hf_endpoint: str | None = None, open_fn=None) -> dict:
+def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show_all: bool = False, hf_endpoint: str | None = None, open_fn=None,
+           max_pages: int = MAX_PAGES) -> dict:
     """The matches as a dict (the JSON of --output json). SearchError when the list could not be read; ValueError for a bad limit."""
     if not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"--limit is a number from 1 to {MAX_LIMIT}")
     from strata_control import acquisition
     acquisition.require(WHAT, "strata models search")
     base = endpoint(hf_endpoint)
-    wanted = [w.lower() for w in words if w.strip()]
+    wanted = [w.strip().lower() for w in words if w.strip()]
     rows: dict[str, dict] = {}
-    for url in urls(base, MAX_LIMIT):
-        for entry in _read(url, open_fn):
+    incomplete = False
+    for url in urls(base, wanted, official):
+        entries, cut = read_all(url, base, open_fn, max_pages)
+        incomplete = incomplete or cut
+        for entry in entries:
             r = row(entry, base)
             if r is not None:
                 rows.setdefault(r["repo"].lower(), r)
@@ -144,7 +185,7 @@ def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show
     found.sort(key=lambda r: (not r["official"], -r["downloads"], r["repo"].lower()))
     return {"source": base, "query": {"words": wanted, "official": official, "all": show_all, "limit": limit},
             "repositories": found[:limit], "repository_count": len(found[:limit]), "more": max(0, len(found) - limit),
-            "hidden_without_model_files": hidden, "downloaded": False,
+            "hidden_without_model_files": hidden, "complete": not incomplete, "downloaded": False,
             "note": "A list only. A repository that is not official is not checked by Strata."}
 
 
@@ -159,7 +200,10 @@ def words(result: dict) -> str:
     rows = result["repositories"]
     q = result["query"]
     asked = (" with " + " and ".join(f'"{w}"' for w in q["words"]) + " in the name") if q["words"] else ""
-    if not rows:
+    if not rows and not result.get("complete", True):
+        out = [f'No match{asked} in the first {MAX_PAGES * MAX_LIMIT:,} repositories of each list: there may be more further down. Add a word '
+               "that narrows the list."]
+    elif not rows:
         out = [f'No model repository on Hugging Face has the tag "{WORD}" or "{WORD}" in its name{asked}'
                + (" under Strata's own account." if q["official"] else ".")]
     else:
@@ -175,6 +219,8 @@ def words(result: dict) -> str:
     out.append("")
     if result["more"]:
         out.append(f"{result['more']} more: use --limit (up to {MAX_LIMIT}) or add a word.")
+    if rows and not result.get("complete", True):
+        out.append(f"Only the first {MAX_PAGES * MAX_LIMIT:,} repositories of each list were read: a less downloaded match may be missing.")
     if result["hidden_without_model_files"]:
         out.append(f"{result['hidden_without_model_files']} more have no .strata or .gguf file: --all shows them.")
     out.append("Nothing was downloaded. Official models are set up with `strata launch`.")

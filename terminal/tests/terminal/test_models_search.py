@@ -43,6 +43,77 @@ class Net:
         return io.BytesIO(json.dumps(self.tagged if "filter" in query else self.named).encode())
 
 
+class Answer(io.BytesIO):
+    def __init__(self, data: bytes, link: str | None = None):
+        super().__init__(data)
+        self.headers = {"Link": link} if link else {}
+
+
+class Pages:
+    """A model list that answers in pages of `size`, linked with the Link header as Hugging Face does (Codex's case on PR 1: a match below the
+    first 100 of a download-sorted list)."""
+
+    def __init__(self, entries, size=100, host="https://huggingface.co", next_host=None):
+        self.entries, self.size, self.host, self.next_host, self.urls = entries, size, host, next_host or host, []
+
+    def __call__(self, request, timeout=None):
+        self.urls.append(request.full_url)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query).items()}
+        rows = [e for e in self.entries if (q.get("filter") is None or q["filter"] in e["tags"])
+                and (q.get("search") is None or q["search"].lower() in e["id"].lower())
+                and (q.get("author") is None or e["id"].split("/")[0] == q["author"])]
+        at = int(q.get("cursor", 0))
+        page = rows[at:at + self.size]
+        link = None
+        if at + self.size < len(rows):
+            nxt = dict(q, cursor=str(at + self.size))
+            link = f'<{self.next_host}/api/models?{urllib.parse.urlencode(nxt)}>; rel="next"'
+        return Answer(json.dumps(page).encode(), link)
+
+
+CROWD = [repo(f"crowd/strata-{i:03d}", tags=["strata"], files=["m.gguf"], downloads=10_000 - i) for i in range(150)]
+LOW = repo("strata-engine/Rare-Strata", tags=["strata"], files=["Rare.strata"], downloads=3)
+
+
+class Paging(unittest.TestCase):
+    def test_a_match_below_the_first_page_is_found(self):
+        net = Pages(CROWD + [LOW])
+        got = MS.search(["rare"], open_fn=net, hf_endpoint="")
+        self.assertEqual([r["repo"] for r in got["repositories"]], ["strata-engine/Rare-Strata"])
+        self.assertTrue(got["complete"])
+
+    def test_official_and_words_are_sent_with_the_request(self):
+        net = Pages(CROWD + [LOW])
+        got = MS.search(["rare", "x"], official=True, open_fn=net, hf_endpoint="")
+        self.assertEqual(got["repositories"], [])           # "x" is not in the name
+        queries = [urllib.parse.parse_qs(urllib.parse.urlsplit(u).query) for u in net.urls]
+        self.assertTrue(all(q["author"] == ["strata-engine"] for q in queries))
+        self.assertEqual([q.get("search") for q in queries], [["rare"], ["strata"]])
+        self.assertEqual(len(net.urls), 2)                   # one page each: the author filter leaves one repository
+
+    def test_every_page_is_read_and_joined(self):
+        got = MS.search(open_fn=Pages(CROWD + [LOW]), limit=100, hf_endpoint="")
+        self.assertEqual(got["repository_count"] + got["more"], 151)
+        self.assertEqual(got["repositories"][0]["repo"], "strata-engine/Rare-Strata")   # official first, whatever its downloads
+
+    def test_a_list_cut_at_the_page_cap_says_so(self):
+        got = MS.search(["nothing"], open_fn=Pages(CROWD + [LOW], size=10), hf_endpoint="", max_pages=2)
+        self.assertFalse(got["complete"])
+        self.assertIn("there may be more further down", MS.words(got))
+        got = MS.search(open_fn=Pages(CROWD, size=10), hf_endpoint="", max_pages=2)
+        self.assertIn("a less downloaded match may be missing", MS.words(got))
+
+    def test_a_next_link_to_another_host_is_not_followed(self):
+        net = Pages(CROWD + [LOW], next_host="https://elsewhere.example")
+        got = MS.search(open_fn=net, hf_endpoint="")
+        self.assertEqual(len(net.urls), 2)
+        self.assertTrue(all(u.startswith("https://huggingface.co/") for u in net.urls))
+        self.assertFalse(got["complete"])                    # not read, so not claimed
+        self.assertIsNone(MS.next_page('<http://huggingface.co/api/models?cursor=1>; rel="next"', "https://huggingface.co"))
+        self.assertEqual(MS.next_page('<https://huggingface.co/api/models?cursor=1>; rel="next"', "https://huggingface.co"),
+                         "https://huggingface.co/api/models?cursor=1")
+
+
 class Rows(unittest.TestCase):
     def test_a_tag_or_a_name_is_a_match_and_nothing_else(self):
         self.assertEqual(MS.row(TAGGED)["matched"], ["tag"])
