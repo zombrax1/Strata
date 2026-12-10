@@ -47,6 +47,12 @@ hardware drivers. Models and updates need an internet connection to download.
    Metal engine inside.
 4. Choose a model and its storage folder, let it download, then chat.
 
+To look for other Strata models, choose **Find models on Hugging Face…** in **Models**. It lists the model repositories
+that have the tag `strata` or "strata" in their name, Strata's own first, with their `.strata` and `.gguf` files,
+downloads and licence. **Open page** opens one in your browser. Nothing is downloaded from this list. A repository
+marked **Community** is somebody else's upload that Strata has not checked: download its files yourself, then choose
+**Use local model files** to see what they are. The Terminal has the same list: `strata models search`.
+
 The `strata-engine-…` and `strata-control-…` archives on the release page are components, not installers. The
 installer is the same file for a first install and for an update. There is no Intel desktop installer yet; Intel Arc
 runs on Linux only, through the [Terminal](INTEL_ARC.md).
