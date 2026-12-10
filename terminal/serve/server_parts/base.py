@@ -147,6 +147,26 @@ HIGH_EFFORT = EFFORT_TEXT["xhigh"]
 LOW_EFFORT = EFFORT_TEXT["low"]
 
 
+QWEN4_EFFORT_SENTENCE = "Reasoning effort is set to {}."     # the whole system header of the Qwen4 template (tests/data/qwen4/chat_template.jinja)
+
+#: #9197: the families whose thinking is guarded without a setting (Qwen4-35B-A3B in the desktop app repeated the same few lines until the token limit,
+#: and an app user has no strata-<model>.json to edit).  An explicit "reasoning_loop_recovery" (false included) always wins.
+LOOP_RECOVERY_DEFAULT = {"qwen4": "recover"}
+
+
+def loop_recovery_setting(cfg, family):
+    """The reasoning_loop_recovery a server runs with: False, "stop" or "recover".  ValueError for a value that is none of false, true, "stop", "recover"."""
+    if "reasoning_loop_recovery" not in cfg or cfg["reasoning_loop_recovery"] is None:
+        return LOOP_RECOVERY_DEFAULT.get(family, False)
+    value = cfg["reasoning_loop_recovery"]
+    if value is True:
+        return "recover"
+    if value is False or value in ("stop", "recover"):
+        return value
+    raise ValueError(f"config \"reasoning_loop_recovery\" must be false, \"stop\" or \"recover\", not {value!r}")
+
+
+
 LOOP_CHECK_EVERY = 512           # output tokens between two looks at the reasoning (at a clean parser boundary)
 
 
@@ -203,6 +223,15 @@ def focused_recovery_prompt(tok, ids, generated):
     old, new = tok.encode(HIGH_EFFORT, parse_special=False), tok.encode(LOW_EFFORT, parse_special=False)
     for i in range(len(head) - len(old) + 1):
         if head[i:i + len(old)] == old:
+            return ids[:i] + new + ids[i + len(old):] + list(generated)
+    # Qwen4-35B-A3B: its template writes only `Reasoning effort is set to <word>.` as the system header (serve/qwen4_dialect.py), so the
+    # sentence above is never there.  The header's own sentence, at the very start of the system message, is swapped for the low one.
+    start = tok.encode("<|im_start|>system\n", parse_special=True)
+    new = tok.encode(QWEN4_EFFORT_SENTENCE.format("low"), parse_special=False)
+    for word in ("xhigh", "high"):
+        old = tok.encode(QWEN4_EFFORT_SENTENCE.format(word), parse_special=False)
+        if head[:len(start)] == start and head[len(start):len(start) + len(old)] == old:
+            i = len(start)
             return ids[:i] + new + ids[i + len(old):] + list(generated)
     return None
 
