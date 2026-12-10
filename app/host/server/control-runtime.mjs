@@ -384,6 +384,17 @@ export function createControl({ control = findControl(), env = process.env, run 
       if (run.json?.event === 'result') return run.json;
       throw failure(run, 'The files could not be checked.');
     },
+    /**
+     * The model repositories on Hugging Face with the tag `strata` or "strata" in the name (`strata models search`): a list, nothing is downloaded.
+     * It reads the public model list, so it is one of the calls that may reach the network (`acquire`); STRATA_OFFLINE=1 still refuses it in Control.
+     * The words come after `--`, so none of them is ever read as an option.
+     */
+    async modelsSearch({ words = [], official = false, all = false, limit = 30 } = {}) {
+      const args = ['models', 'search', '--output', 'json', '--limit', String(limit), ...(official ? ['--official'] : []), ...(all ? ['--all'] : []), '--', ...words];
+      const result = await call(args, { timeoutMs: 120_000, acquire: true });
+      if (result.json?.ok) { const { ok, schema_version, ...rest } = result.json; return rest; }
+      throw failure(result, 'The list of models on Hugging Face could not be read.');
+    },
     /** The background downloads (`strata downloads list`): { items: [{id, title, state, percent, done_bytes, total_bytes, speed_bps, eta_s, phase, files: [...]}], active, worker }. */
     async downloadsList() {
       const result = await call(['downloads', 'list', '--output', 'json'], { timeoutMs: 30_000 });

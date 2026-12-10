@@ -18,3 +18,18 @@
 .dl-row__numbers { margin: 0; font-variant-numeric: tabular-nums; }
 .dl-row__actions { display: flex; gap: 8px; }
 .dl-row[data-state='paused'] .native-progress__bar, .dl-row[data-state='failed'] .native-progress__bar { opacity: 0.55; }
+
+/* "Find models on Hugging Face" (HubModelSearch.tsx): a search row and a plain list, no cards inside cards. */
+.hub-search__form { display: flex; gap: 8px; margin: 10px 0 6px; }
+.hub-search__form .st-input { flex: 1; min-width: 0; }
+.hub-search__own { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.hub-search__list { max-height: min(52vh, 460px); overflow: auto; }
+.hub-search__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.hub-search__rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--st-line); }
+.hub-search__rows li > p { grid-column: 1; margin: 2px 0 0; }
+.hub-search__rows li > .st-btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.hub-search__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hub-search__name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-search__official { background: var(--st-accent-tint); color: var(--st-accent-text); }
+.hub-search__note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; color: var(--st-ink-soft); }
+.hub-search__note .st-icon { flex: none; margin-top: 2px; }

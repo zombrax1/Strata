@@ -31,5 +31,21 @@
  "fl30": "Downloads",
  "fl31": "{0} downloaded · verifying {1}%",
  "fl32": "Queued · {0}",
- "fl33": "Estimating…"
+ "fl33": "Estimating…",
+ "fl34": "Find models on Hugging Face…",
+ "fl35": "Find models on Hugging Face",
+ "fl36": "Model repositories with the tag strata or strata in their name. Nothing is downloaded.",
+ "fl37": "Words in the name",
+ "fl38": "Search",
+ "fl39": "Only Strata's own models",
+ "fl40": "Searching…",
+ "fl41": "Official",
+ "fl42": "Community",
+ "fl43": "{0} downloads",
+ "fl44": "Updated {0}",
+ "fl45": "Access on request",
+ "fl46": "Open page",
+ "fl47": "No repository matched.",
+ "fl48": "There may be more further down the list: add a word to narrow it.",
+ "fl49": "Community repositories are other people's uploads: Strata has not checked their files. Download the files yourself, then check them with Use local model files."
 }

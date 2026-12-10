@@ -31,5 +31,21 @@
  "fl30": "Downloads",
  "fl31": "{0} baixados · verificando {1}%",
  "fl32": "Na fila · {0}",
- "fl33": "Estimando…"
+ "fl33": "Estimando…",
+ "fl34": "Encontrar modelos no Hugging Face…",
+ "fl35": "Encontrar modelos no Hugging Face",
+ "fl36": "Repositórios de modelos com a etiqueta strata ou com strata no nome. Nada é transferido.",
+ "fl37": "Palavras do nome",
+ "fl38": "Pesquisar",
+ "fl39": "Só os modelos da própria Strata",
+ "fl40": "A pesquisar…",
+ "fl41": "Oficial",
+ "fl42": "Comunidade",
+ "fl43": "{0} transferências",
+ "fl44": "Atualizado em {0}",
+ "fl45": "Acesso mediante pedido",
+ "fl46": "Abrir página",
+ "fl47": "Nenhum repositório corresponde.",
+ "fl48": "Pode haver mais abaixo na lista: acrescente uma palavra para a restringir.",
+ "fl49": "Os repositórios da comunidade são envios de outras pessoas: a Strata não verificou os ficheiros. Transfira os ficheiros você mesmo e depois verifique-os com «Usar ficheiros de modelo locais»."
 }

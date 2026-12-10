@@ -31,5 +31,21 @@
  "fl30": "Téléchargements",
  "fl31": "{0} téléchargés · vérification {1} %",
  "fl32": "En file d’attente · {0}",
- "fl33": "Estimation…"
+ "fl33": "Estimation…",
+ "fl34": "Trouver des modèles sur Hugging Face…",
+ "fl35": "Trouver des modèles sur Hugging Face",
+ "fl36": "Dépôts de modèles avec le tag strata ou strata dans leur nom. Rien n’est téléchargé.",
+ "fl37": "Mots du nom",
+ "fl38": "Rechercher",
+ "fl39": "Seulement les modèles de Strata",
+ "fl40": "Recherche…",
+ "fl41": "Officiel",
+ "fl42": "Communauté",
+ "fl43": "{0} téléchargements",
+ "fl44": "Mis à jour le {0}",
+ "fl45": "Accès sur demande",
+ "fl46": "Ouvrir la page",
+ "fl47": "Aucun dépôt ne correspond.",
+ "fl48": "Il peut y en avoir d’autres plus bas dans la liste : ajoutez un mot pour la réduire.",
+ "fl49": "Les dépôts de la communauté sont publiés par d’autres personnes : Strata n’a pas vérifié leurs fichiers. Téléchargez les fichiers vous-même, puis vérifiez-les avec « Utiliser des fichiers de modèle locaux »."
 }

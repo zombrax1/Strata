@@ -31,5 +31,21 @@
  "fl30": "Downloads",
  "fl31": "{0} heruntergeladen · Prüfung {1} %",
  "fl32": "In Warteschlange · {0}",
- "fl33": "Wird geschätzt…"
+ "fl33": "Wird geschätzt…",
+ "fl34": "Modelle auf Hugging Face finden…",
+ "fl35": "Modelle auf Hugging Face finden",
+ "fl36": "Modell-Repositorys mit dem Tag strata oder strata im Namen. Es wird nichts heruntergeladen.",
+ "fl37": "Wörter im Namen",
+ "fl38": "Suchen",
+ "fl39": "Nur Stratas eigene Modelle",
+ "fl40": "Suche läuft…",
+ "fl41": "Offiziell",
+ "fl42": "Community",
+ "fl43": "{0} Downloads",
+ "fl44": "Aktualisiert {0}",
+ "fl45": "Zugang auf Anfrage",
+ "fl46": "Seite öffnen",
+ "fl47": "Kein Repository gefunden.",
+ "fl48": "Weiter unten in der Liste kann es mehr geben: Füge ein Wort hinzu, um sie einzugrenzen.",
+ "fl49": "Community-Repositorys sind Uploads anderer Leute: Strata hat ihre Dateien nicht geprüft. Lade die Dateien selbst herunter und prüfe sie dann mit „Lokale Modelldateien verwenden“."
 }
