@@ -2,7 +2,7 @@
 import threading
 import unittest
 from serve.server import (Service, ByteTokenizer, MockEngine, HIGH_EFFORT,
-                          reasoning_repeat_coverage, focused_recovery_prompt)
+                          reasoning_repeat_coverage, focused_recovery_prompt, loop_recovery_setting)
 
 
 class Tokenizer(ByteTokenizer):
@@ -178,6 +178,63 @@ class ReasoningLoopRecovery(unittest.TestCase):
         events = list(service.run(ids, True, [], 40000, {}, threading.Event()))
         self.assertEqual(len(engine.calls), 1)
         self.assertEqual(events[-1][1]['reasoning_recoveries'], 0)
+
+    def test_recovery_without_a_prompt_ends_the_reply_at_the_loop(self):
+        """No effort sentence to swap: the loop would only run on to the token limit, so "recover" ends the reply there, as "stop" does."""
+        engine = RecordingEngine(self.tok, [self.loop])
+        service = Service(engine, self.tok, None)
+        service.answer_room = False
+        service.reasoning_loop_recovery = True
+        ids = self.tok.encode('<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nTask<|im_end|>\n', parse_special=True)
+        events = list(service.run(ids, True, [], 40000, {}, threading.Event()))
+        self.assertEqual(len(engine.calls), 1)
+        self.assertEqual(events[-1][1]['finish'], 'length')
+        self.assertLess(events[-1][1]['completion_tokens'], 20000)
+        self.assertEqual(events[-1][1]['reasoning_recoveries'], 0)
+
+    def qwen4_ids(self, word, after=''):
+        return self.tok.encode('<|im_start|>system\nReasoning effort is set to ' + word + '.' + after +
+                               '<|im_end|>\n<|im_start|>user\nSolve this unchanged task<|im_end|>\n<|im_start|>assistant\n<think>', parse_special=True)
+
+    def test_the_qwen4_header_is_swapped_for_the_low_one(self):
+        """Qwen4's template writes only `Reasoning effort is set to <word>.` (default high): the long Flash-Next sentence is never there."""
+        generated = self.tok.encode('partially checked code', parse_special=False)
+        for word in ('high', 'xhigh'):
+            for after in ('', '\n\n# Tools\nthe tool list'):
+                prompt = focused_recovery_prompt(self.tok, self.qwen4_ids(word, after), generated)
+                text = self.tok.decode(prompt)
+                self.assertTrue(text.startswith('<|im_start|>system\nReasoning effort is set to low.' + after + '<|im_end|>'), text[:120])
+                self.assertIn('Solve this unchanged task', text)
+                self.assertEqual(prompt[-len(generated):], generated)
+        self.assertIsNone(focused_recovery_prompt(self.tok, self.qwen4_ids('low'), generated))
+
+    def test_a_qwen4_sentence_elsewhere_is_never_rewritten(self):
+        for text in ('<|im_start|>user\nReasoning effort is set to high.<|im_end|>\n',
+                     '<|im_start|>system\nNote: Reasoning effort is set to high.<|im_end|>\n'):
+            self.assertIsNone(focused_recovery_prompt(self.tok, self.tok.encode(text, parse_special=True), []))
+
+    def test_a_qwen4_loop_recovers_once(self):
+        engine = RecordingEngine(self.tok, [self.loop, 'Verified.\n</think>\nComplete solution.'])
+        service = Service(engine, self.tok, None)
+        service.answer_room = False
+        service.reasoning_loop_recovery = "recover"
+        events = list(service.run(self.qwen4_ids('high'), True, [], 40000, {}, threading.Event()))
+        self.assertEqual(len(engine.calls), 2)
+        self.assertIn('Reasoning effort is set to low.', self.tok.decode(engine.calls[1][0]))
+        self.assertEqual(events[-1][1]['reasoning_recoveries'], 1)
+
+    def test_qwen4_is_guarded_by_default_and_a_setting_wins(self):
+        """#9197: Qwen4-35B-A3B looped in the desktop app, where nobody edits strata-<model>.json."""
+        self.assertEqual(loop_recovery_setting({}, "qwen4"), "recover")
+        self.assertEqual(loop_recovery_setting({"reasoning_loop_recovery": None}, "qwen4"), "recover")
+        for family in (None, "hy4", "inkling2", "ling32", "hy4-flash"):
+            self.assertIs(loop_recovery_setting({}, family), False, family)
+        self.assertIs(loop_recovery_setting({"reasoning_loop_recovery": False}, "qwen4"), False)
+        self.assertEqual(loop_recovery_setting({"reasoning_loop_recovery": "stop"}, "qwen4"), "stop")
+        self.assertEqual(loop_recovery_setting({"reasoning_loop_recovery": True}, None), "recover")
+        for bad in ("yes", 1, "Stop"):
+            with self.assertRaises(ValueError):
+                loop_recovery_setting({"reasoning_loop_recovery": bad}, "qwen4")
 
     def test_cancel_during_reasoning_does_not_start_recovery(self):
         engine = RecordingEngine(self.tok, [self.loop, 'Unused'])

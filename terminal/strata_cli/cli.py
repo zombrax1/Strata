@@ -184,6 +184,12 @@ def parser() -> argparse.ArgumentParser:
     models_explain.add_argument("--family", help="the model family, when the size alone is not enough")
     models_explain.add_argument("--data-dir", help="look in this data folder instead of the one strata launch uses")
     models_explain.add_argument("--output", choices=("human", "json"), default="human")
+    models_search = models_sp.add_parser("search", help="list the model repositories on Hugging Face with the tag strata or strata in the name (downloads nothing)")
+    models_search.add_argument("words", metavar="WORD", nargs="*", help="only repositories whose name also has every one of these words")
+    models_search.add_argument("--official", action="store_true", help="only the repositories of Strata's own account (strata-engine)")
+    models_search.add_argument("--all", dest="show_all", action="store_true", help="also the matches that hold no .strata or .gguf file")
+    models_search.add_argument("--limit", type=int, default=30, help="how many to list (1 to 100, default 30)")
+    models_search.add_argument("--output", choices=("human", "json"), default="human")
     models_import = models_sp.add_parser("import", help="preview an existing GGUF file set without adopting it")
     models_import.add_argument("path", metavar="PATH")
     models_import.add_argument("--plan", action="store_true", required=True,
@@ -604,6 +610,16 @@ def _models(a: argparse.Namespace) -> int:
         except ValueError as exc:
             return _error(str(exc), 2, a.output == "json")
         return _success(result, machine=a.output == "json", human=models_explain.words(result))
+    if a.models_command == "search":
+        from strata_cli import models_search
+        from strata_control import acquisition
+        try:
+            result = models_search.search(a.words, limit=a.limit, official=a.official, show_all=a.show_all)
+        except ValueError as exc:
+            return _error(str(exc), 2, a.output == "json")
+        except (models_search.SearchError, acquisition.AcquisitionRefused) as exc:
+            return _error(str(exc), 5, a.output == "json")
+        return _success(result, machine=a.output == "json", human=models_search.words(result))
     if a.models_command == "import":
         result = models.plan_import(a.path)
         if result["issues"]:

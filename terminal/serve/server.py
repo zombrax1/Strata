@@ -89,6 +89,7 @@ from serve.server_parts.base import (  # noqa: F401  (moved unchanged, file spli
     ENGINE_SILENCE_S,
     FIT_MIN_ROOM,
     HIGH_EFFORT,
+    loop_recovery_setting,
     HOLD_KEY,
     IMAGE_PAD,
     IM_END,
@@ -6801,6 +6802,10 @@ class Service:
                                             recover_prompt = focused_recovery_prompt(self.tok, ids, raw_ids)
                                             if recover_prompt is not None:
                                                 break
+                                        # No prompt to go on from (pictures, or a system message without the effort sentence):
+                                        # the loop would only run on to the token limit, so the reply ends here, as for "stop".
+                                        looped = True
+                                        break
                                 if budget and (parser.state == "reasoning" or getattr(parser, "reasoning_now", False)):
                                     thought += 1
                                     # at a clean point: no tag held back, no character split across tokens
@@ -7043,7 +7048,7 @@ class Service:
                         finish = "cancel"
                     elif looped:
                         print(f"[strata] the thinking repeated the same passages (coverage={repeat_coverage:.3f}) at "
-                              f"{n} tokens: ended as \"length\" (reasoning_loop_recovery: \"stop\" in "
+                              f"{n} tokens: ended as \"length\" (reasoning_loop_recovery in "
                               "strata-<model>.json; remove it to turn this off)", flush=True)
                     elif repeated:
                         print(f"[strata] the reply repeated one token ({self.tok.decode([run_tok])!r}) "
@@ -10459,13 +10464,14 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         if budget:
             print(f"[strata] thinking budget: {budget} tokens (reasoning_budget_tokens; a request can set its own)",
                   flush=True)
-    recovery = cfg.get("reasoning_loop_recovery", False)   # #728: false (default) | "stop" | "recover" (true)
-    if recovery is True:
-        recovery = "recover"
-    if recovery is not False and recovery not in ("stop", "recover"):
-        raise SystemExit("[strata] config \"reasoning_loop_recovery\" must be false, \"stop\" or \"recover\", "
-                         f"not {recovery!r}")
+    try:                                                   # #728: false | "stop" | "recover" (true); #9197: Qwen4 "recover" unless set
+        recovery = loop_recovery_setting(cfg, getattr(svc, "family", None))
+    except ValueError as e:
+        raise SystemExit(f"[strata] {e}")
     svc.reasoning_loop_recovery = recovery
+    if recovery and "reasoning_loop_recovery" not in cfg:
+        print(f"[strata] thinking that repeats itself: {recovery} (the default for this model; \"reasoning_loop_recovery\": false "
+              "in strata-<model>.json turns it off)", flush=True)
     svc.gpu_index = monitored_gpu(gpu_list(cfg), env if a.engine == "strata" else None, cfg.get("backend"))   # the card the engine runs on (#51, #4640)
     svc.gpu_indices = gpu_list(cfg)                     # ... or every card of a layer split (issue #112)
     if a.engine == "strata" and groups:                 # replicas: every card of every group
