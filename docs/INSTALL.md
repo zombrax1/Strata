@@ -52,7 +52,8 @@ that have the tag `strata` or "strata" in their name, Strata's own first, with t
 downloads and licence. **Open page** opens one in your browser. Nothing is downloaded from this list.
 
 **Choose a size** shows the sizes in one repository: each `.gguf` build (split files count as one) and each `.strata`
-file, smallest first, with its download size. Pick one and press **Download**. The files go into your models folder,
+file, smallest first, with its download size. When the repository has a per-layer embeddings (PLE) file, which a
+Qwen4-family model needs beside it, each size downloads it with the model. Pick one and press **Download**. The files go into your models folder,
 in a folder named after the repository, with the same progress, pause and resume as other downloads. Strata checks
 each file against the SHA-256 that Hugging Face publishes for it, and offers no size without one. When the download is
 done, **Use this model** checks the files the way **Use local model files** does. A repository marked **Community** is

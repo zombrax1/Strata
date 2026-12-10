@@ -65,5 +65,7 @@
  "fl64": "Cela télécharge le modèle de texte. Son lecteur d’images ({0}) n’est pas inclus.",
  "fl65": "C’est l’un des modèles de Strata : choisissez-le dans la liste des modèles, où Strata télécharge toutes les parties nécessaires.",
  "fl66": "Ce dépôt exige une demande d’accès sur huggingface.co, Strata ne peut donc pas le télécharger.",
- "fl67": "Version {0}"
+ "fl67": "Version {0}",
+ "fl68": "Sa couche de brouillon ({0}) n’est pas incluse.",
+ "fl69": "+ embeddings par couche ({0}, {1})"
 }

@@ -135,6 +135,54 @@ class Plan(unittest.TestCase):
         self.assertIn("not enough free space", str(ctx.exception))
 
 
+class Companions(unittest.TestCase):
+    """A Qwen4-family repository holds the model beside its per-layer embeddings table, a draft layer and a picture reader.  Only the model is a size,
+    and a size takes the table with it: a download of the table alone left a folder with no model in it ("No model Strata knows")."""
+
+    TREE = [lfs("Huihui-Model-Q4_K_M.gguf", 21_000_000_000, H256("1")),
+            lfs("Huihui-Model-Q2_K.gguf", 13_000_000_000, H256("2")),
+            lfs("ple-fp8.gguf", 51_000_000_000, H256("3")),
+            lfs("ple-q4.gguf", 26_000_000_000, H256("4")),
+            lfs("Huihui-Model-MTP.gguf", 2_000_000_000, H256("5")),
+            lfs("mmproj-Huihui-Model-F16.gguf", 900_000_000, H256("6"))]
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dest = Path(temp.name)
+
+    def test_the_roles_by_name(self):
+        for name, role in {"ple-fp8.gguf": "ple", "Qwen4-35B-A3B-PLE-Q8_0.gguf": "ple", "Model-MTP.gguf": "mtp", "Qwen4-35B-A3B-MTP.strata": "mtp",
+                           "mmproj-F16.gguf": "picture", "Qwen4-35B-A3B-Vision.strata": "picture", "Model-Q4_K_M.gguf": "model",
+                           "Simple-Q4_K_M.gguf": "model", "Couple-7B.gguf": "model"}.items():
+            self.assertEqual(H.role_of(name), role, name)
+
+    def test_only_models_are_sizes_and_each_takes_the_smaller_table(self):
+        got = H.files("someone/Huihui-Model-GGUF", open_fn=Hub("someone/Huihui-Model-GGUF", self.TREE), mirror="")
+        self.assertEqual([c["id"] for c in got["sizes"]], ["Huihui-Model-Q2_K.gguf", "Huihui-Model-Q4_K_M.gguf"])
+        q2 = got["sizes"][0]
+        self.assertEqual(q2["with"], [{"id": "ple-q4.gguf", "name": "ple-q4.gguf", "role": "ple", "bytes": 26_000_000_000, "parts": 1}])
+        self.assertEqual(q2["bytes"], 39_000_000_000)
+        self.assertEqual([f["name"] for f in got["draft_layers"]], ["Huihui-Model-MTP.gguf"])
+        self.assertEqual([f["name"] for f in got["picture_readers"]], ["mmproj-Huihui-Model-F16.gguf"])
+        self.assertIn("+ ple-q4.gguf", H.words(got))
+
+    def test_the_download_holds_the_model_first_then_the_table(self):
+        got = H.plan("someone/Huihui-Model-GGUF", SHA, "Huihui-Model-Q4_K_M.gguf", self.dest, open_fn=Hub("someone/Huihui-Model-GGUF", self.TREE), mirror="")
+        home = self.dest / "someone--Huihui-Model-GGUF"
+        self.assertEqual([(f["name"], f["role"], f["sha256"]) for f in got["files"]],
+                         [("Huihui-Model-Q4_K_M.gguf", "model", H256("1")), ("ple-q4.gguf", "ple", H256("4"))])
+        self.assertEqual(got["first"], str(home / "Huihui-Model-Q4_K_M.gguf"))
+        with self.assertRaisesRegex(H.HubError, "no size"):
+            H.plan("someone/Huihui-Model-GGUF", SHA, "ple-fp8.gguf", self.dest, open_fn=Hub("someone/Huihui-Model-GGUF", self.TREE), mirror="")
+
+    def test_a_table_without_a_checksum_holds_back_every_size(self):
+        tree = [lfs("Model-Q4_K_M.gguf", 21_000_000_000, H256("1")), {"type": "file", "path": "ple.gguf", "size": 5_000_000_000}]
+        got = H.files("someone/Model-GGUF", open_fn=Hub(tree=tree), mirror="")
+        self.assertEqual([(c["offered"], c["why"]) for c in got["sizes"]], [(False, "hash")])
+        self.assertIn("per-layer embeddings file ple.gguf", got["sizes"][0]["why_not"])
+
+
 class Address(unittest.TestCase):
     def test_the_address_is_the_file_at_the_commit(self):
         key = f"hub|someone/Model-GGUF|{SHA}|Q8_0/Model-Q8_0-00001-of-00002.gguf"

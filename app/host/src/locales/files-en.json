@@ -65,5 +65,7 @@
  "fl64": "This downloads the text model. Its picture reader ({0}) is not included.",
  "fl65": "This is one of Strata's own models: choose it in the model list, where Strata downloads every part it needs.",
  "fl66": "This repository needs an access request on huggingface.co, so Strata cannot download it.",
- "fl67": "Version {0}"
+ "fl67": "Version {0}",
+ "fl68": "Its draft layer ({0}) is not included.",
+ "fl69": "+ per-layer embeddings ({0}, {1})"
 }

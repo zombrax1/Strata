@@ -74,17 +74,26 @@ def _file(entry) -> dict | None:
     return {"path": path, "name": PurePosixPath(path).name, "bytes": size, "sha256": sha}
 
 
-def choices(entries) -> tuple[list[dict], list[dict]]:
-    """The sizes a person can pick from the tree's entries, smallest first, and the picture readers (mmproj files) beside them.
+def role_of(name: str) -> str:
+    """What a file of the repository is, by its name, with the rules `strata scan` uses when a file's content does not decide (model_scan.role_from_content):
+    "picture" (mmproj, a .strata Vision shard), "ple" (the per-layer embeddings table a Qwen4-family model reads beside it), "mtp" (a draft layer),
+    else "model".  Only "model" files are sizes; the scan still checks every file by its content before it is used."""
+    low = name.lower()
+    words = set(re.split(r"[-_.]", low))
+    if low.startswith("mmproj") or "mmproj" in words or (low.endswith(".strata") and "vision" in words):
+        return "picture"
+    if "ple" in words:
+        return "ple"
+    if "mtp" in words:
+        return "mtp"
+    return "model"
 
-    A split .gguf (NAME-00001-of-00003.gguf ...) is one size when every part is there; a size with a missing part, or a file without a published
-    SHA-256, is kept with `offered: false` and the reason."""
-    files = [f for f in (_file(e) for e in entries) if f is not None]
-    readers = [f for f in files if "mmproj" in f["name"].lower()]
+
+def _groups(files: list[dict]) -> list[dict]:
+    """The files as downloads: a split .gguf (NAME-00001-of-00003.gguf ...) is one group, any other file a group of its own.  Each says whether it can be
+    downloaded: every part there, and a published SHA-256 for each."""
     groups: dict[str, dict] = {}
     for f in files:
-        if f in readers:
-            continue
         m = _SHARD.match(f["path"])
         key = m.group("base") if m else f["path"]
         g = groups.setdefault(key.lower(), {"id": key, "files": [], "parts": int(m.group("n")) if m else 1})
@@ -96,15 +105,44 @@ def choices(entries) -> tuple[list[dict], list[dict]]:
         missing = g["parts"] - len(g["files"])
         unchecked = [f["name"] for f in g["files"] if not f["sha256"]]
         kind = "strata" if g["files"][0]["name"].lower().endswith(".strata") else "gguf"
+        role = role_of(name)
+        g["files"] = [{**f, "role": role} for f in g["files"]]
         out.append({"id": g["id"], "title": quant_of(name) or name, "name": name, "kind": kind, "parts": g["parts"], "files": g["files"],
-                    "bytes": sum(f["bytes"] for f in g["files"]),
+                    "bytes": sum(f["bytes"] for f in g["files"]), "role": role,
                     "offered": not missing and not unchecked,
                     "why_not": (f"{missing} of its {g['parts']} parts are not in the repository" if missing else
                                 "Hugging Face publishes no SHA-256 for " + ", ".join(unchecked) if unchecked else None),
                     # The same reason as a word, for the app to say in the reader's language.
                     "why": "parts" if missing else "hash" if unchecked else None, "missing": missing})
+    return out
+
+
+def choices(entries) -> tuple[list[dict], list[dict], list[dict]]:
+    """The sizes a person can pick from the tree's entries, smallest first; the picture readers; and the draft layers.
+
+    Only a model file is a size.  When the repository has a per-layer embeddings (PLE) table, the model cannot start without one, so every size takes
+    one with it (`with`): the smallest that can be downloaded, as the tables are interchangeable (Strata's own default is its smaller Q4 table).  A
+    picture reader or a draft layer is listed apart and not downloaded with the model.  A size with a missing part, or a file without a published
+    SHA-256, is kept with `offered: false` and the reason."""
+    groups = _groups([f for f in (_file(e) for e in entries) if f is not None])
+    tables = sorted((g for g in groups if g["role"] == "ple"), key=lambda g: (not g["offered"], g["bytes"], g["id"].lower()))
+    table = tables[0] if tables else None
+    out = []
+    for g in groups:
+        if g["role"] != "model":
+            continue
+        size = {k: v for k, v in g.items() if k != "role"}
+        size["with"] = []
+        if table is not None:
+            size["with"] = [{"id": table["id"], "name": table["name"], "role": "ple", "bytes": table["bytes"], "parts": table["parts"]}]
+            size["files"] = g["files"] + table["files"]
+            size["bytes"] = g["bytes"] + table["bytes"]
+            if size["offered"] and not table["offered"]:
+                size.update(offered=False, why_not=f"its per-layer embeddings file {table['name']}: {table['why_not']}", why=table["why"], missing=table["missing"])
+        out.append(size)
     out.sort(key=lambda c: (not c["offered"], c["bytes"], c["id"].lower()))
-    return out, readers
+    side = lambda role: [{"name": f["name"], "bytes": f["bytes"]} for g in groups if g["role"] == role for f in g["files"]]
+    return out, side("picture"), side("mtp")
 
 
 def _get(url: str, open_fn):
@@ -133,7 +171,7 @@ def files(repo: str, *, revision: str | None = None, mirror: str | None = None, 
         entries, cut = MS.read_all(tree_url, base, open_fn, max_pages=MAX_FILES // 1000 or 1)
     except MS.SearchError as exc:
         raise HubError(str(exc)) from None
-    sizes, readers = choices(entries)
+    sizes, readers, drafts = choices(entries)
     official = repo.split("/", 1)[0] == MS.OFFICIAL_OWNER
     reason = OWN if official else GATED if gated else None
     if reason:
@@ -142,7 +180,7 @@ def files(repo: str, *, revision: str | None = None, mirror: str | None = None, 
     tags = [t for t in (info.get("tags") or []) if isinstance(t, str)] if isinstance(info.get("tags"), list) else []
     licence = next((m.group(1) for m in (MS._LICENSE.fullmatch(t) for t in tags) if m), None)
     return {"repo": repo, "url": f"{base}/{repo}", "revision": sha, "official": official, "gated": gated, "license": licence,
-            "no_download": reason, "sizes": sizes, "picture_readers": readers, "complete": not cut, "downloaded": False}
+            "no_download": reason, "sizes": sizes, "picture_readers": readers, "draft_layers": drafts, "complete": not cut, "downloaded": False}
 
 
 def folder_for(dest: Path, repo: str) -> Path:
@@ -179,7 +217,7 @@ def plan(repo: str, revision: str, choice: str, dest: str | os.PathLike, *, mirr
         raise HubError(f"{pick['title']} cannot be downloaded: {pick['why_not']}.")
     home = folder_for(Path(dest), listing["repo"])
     out = [{"name": f["name"], "to": str(home / Path(*PurePosixPath(f["path"]).parts)), "bytes": f["bytes"], "sha256": f["sha256"],
-            "key": f"hub|{listing['repo']}|{revision}|{f['path']}", "role": "model"} for f in pick["files"]]
+            "key": f"hub|{listing['repo']}|{revision}|{f['path']}", "role": f["role"]} for f in pick["files"]]
     room = _free(home)
     if room is not None and room < pick["bytes"] + SPACE_MARGIN:
         raise HubError(f"There is not enough free space in {dest}: {pick['bytes'] / 1e9:.1f} GB are needed and {room / 1e9:.1f} GB are free.")
@@ -209,11 +247,14 @@ def words(result: dict) -> str:
         out.append("No .gguf or .strata model file is in this repository.")
     for c in result["sizes"]:
         parts = f"{c['parts']} parts" if c["parts"] > 1 else c["name"]
+        parts += "".join(f" + {w['name']}" for w in c.get("with", []))
         out.append(f"{c['title']:<14} {gb(c['bytes']):>9}  {parts}" + ("" if c["offered"] or result["no_download"] else f"  (not offered: {c['why_not']})"))
         out.append(f"  --choice {c['id']}")
     if result["picture_readers"]:
         out.append("")
-        out.append("Picture readers: " + ", ".join(f["name"] for f in result["picture_readers"]))
+        out.append("Picture readers (not downloaded with a size): " + ", ".join(f["name"] for f in result["picture_readers"]))
+    if result.get("draft_layers"):
+        out.append("Draft layers (not downloaded with a size): " + ", ".join(f["name"] for f in result["draft_layers"]))
     if not result["complete"]:
         out.append("")
         out.append("The repository has more files than were read: some sizes may be missing.")

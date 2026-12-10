@@ -65,5 +65,7 @@
  "fl64": "Esto descarga el modelo de texto. Su lector de imágenes ({0}) no se incluye.",
  "fl65": "Este es uno de los modelos propios de Strata: elíjalo en la lista de modelos, donde Strata descarga todas las partes que necesita.",
  "fl66": "Este repositorio exige una solicitud de acceso en huggingface.co, así que Strata no puede descargarlo.",
- "fl67": "Versión {0}"
+ "fl67": "Versión {0}",
+ "fl68": "Su capa de borrador ({0}) no se incluye.",
+ "fl69": "+ embeddings por capa ({0}, {1})"
 }

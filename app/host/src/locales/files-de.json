@@ -65,5 +65,7 @@
  "fl64": "Damit wird das Textmodell heruntergeladen. Sein Bildleser ({0}) ist nicht dabei.",
  "fl65": "Dies ist eines der eigenen Modelle von Strata: Wählen Sie es in der Modellliste, dort lädt Strata alle Teile herunter, die es braucht.",
  "fl66": "Dieses Repository verlangt auf huggingface.co einen Zugriffsantrag, daher kann Strata es nicht herunterladen.",
- "fl67": "Version {0}"
+ "fl67": "Version {0}",
+ "fl68": "Seine Entwurfsschicht ({0}) ist nicht dabei.",
+ "fl69": "+ Per-Layer-Embeddings ({0}, {1})"
 }

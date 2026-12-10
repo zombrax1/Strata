@@ -49,6 +49,8 @@ export interface HubSize {
     why_not: string | null;
     why: 'parts' | 'hash' | null;
     missing: number;
+    /** The files a model needs beside it and that come with this size (its per-layer embeddings table); `bytes` above counts them. */
+    with?: { id: string; name: string; role: 'ple'; bytes: number; parts: number }[];
 }
 export interface HubFiles {
     repo: string;
@@ -60,6 +62,7 @@ export interface HubFiles {
     no_download: 'own' | 'gated' | null;
     sizes: HubSize[];
     picture_readers: { name: string; bytes: number }[];
+    draft_layers?: { name: string; bytes: number }[];
     complete: boolean;
 }
 
@@ -183,12 +186,13 @@ function RepoSizes({ open, repo, onBack, onClose, onUseFiles }: {
             const can = s.offered && !queued;
             return <button key={s.id} type="button" role="radio" aria-checked={picked === s.id} disabled={!can} className="hub-size" data-picked={picked === s.id || undefined} onClick={() => setPicked(s.id)}>
        <span className="hub-size__dot" aria-hidden="true"/>
-       <span className="hub-size__main"><strong>{s.title}</strong><small className="muted">{s.parts > 1 ? tr("{0} files", [String(s.parts)]) : s.name}</small>{!s.offered && s.why && !files.no_download ? <small className="muted">{s.why === 'parts' ? tr("{0} of its {1} files are not in the repository.", [String(s.missing), String(s.parts)]) : tr("Hugging Face publishes no SHA-256 for this file, so Strata could not check it.")}</small> : null}</span>
+       <span className="hub-size__main"><strong>{s.title}</strong><small className="muted">{s.parts > 1 ? tr("{0} files", [String(s.parts)]) : s.name}</small>{(s.with ?? []).map(w => <small key={w.id} className="muted">{tr("+ per-layer embeddings ({0}, {1})", [w.name, bytesLabel(w.bytes)])}</small>)}{!s.offered && s.why && !files.no_download ? <small className="muted">{s.why === 'parts' ? tr("{0} of its {1} files are not in the repository.", [String(s.missing), String(s.parts)]) : tr("Hugging Face publishes no SHA-256 for this file, so Strata could not check it.")}</small> : null}</span>
        <span className="hub-size__bytes">{bytesLabel(s.bytes)}</span>
       </button>;
         })}</div> : null}
   {files && !files.complete ? <p className="small muted">{tr("The repository has more files than were read: some sizes may be missing.")}</p> : null}
   {files?.picture_readers.length && !files.no_download && !queued ? <p className="xs muted">{tr("This downloads the text model. Its picture reader ({0}) is not included.", [files.picture_readers.map(f => f.name).join(', ')])}</p> : null}
+  {files?.draft_layers?.length && !files.no_download && !queued ? <p className="xs muted">{tr("Its draft layer ({0}) is not included.", [files.draft_layers.map(f => f.name).join(', ')])}</p> : null}
   {item ? <ul className="dl-rows hub-repo__download"><DownloadRow item={item} onAction={act}/></ul> : queued ? <p className="small muted" role="status">{tr("Starting the download…")}</p> : null}
   {item?.state === 'done' ? <div className="hub-search__note small" role="status"><Icon name="check" size={16}/><span>{tr("Downloaded. Strata checks the files before it loads them.")}</span></div> : null}
   {!repo.official && files && !files.no_download && !queued ? <p className="xs muted">{tr("Strata checks that each file is the one the repository publishes (its SHA-256). It has not checked what the files are: they are somebody else's upload.")}</p> : null}
