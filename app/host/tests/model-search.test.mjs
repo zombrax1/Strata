@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createControl } from '../server/control-runtime.mjs';
-import { createModelSearch, searchQuery, searchWords } from '../server/model-search.mjs';
+import { cleanDownload, cleanRepo, createModelSearch, searchQuery, searchWords } from '../server/model-search.mjs';
 
 /* "Find models on Hugging Face": the host asks Control (`strata models search`) and checks what it is asked. Nothing is downloaded. */
 
@@ -61,4 +61,61 @@ test('the route and the button are wired', () => {
   const models = readFileSync(new URL('../src/components/NativeModels.tsx', import.meta.url), 'utf8');
   assert.match(models, /<HubModelSearch open=\{hub\}/);
   assert.equal(models.match(/onClick=\{\(\) => setHub\(true\)\}|setHub\(true\); \}/g)?.length, 2, 'the Models screen and the Manage models dialog');
+});
+
+/* Choosing a size and downloading it: the host checks the repository, the commit and the size, then Control reads the files again at that commit. */
+const SHA = 'a'.repeat(40);
+const FILES = { schema_version: 1, ok: true, repo: 'someone/Model-GGUF', url: 'https://huggingface.co/someone/Model-GGUF', revision: SHA, official: false, gated: false, license: 'mit',
+  no_download: null, sizes: [{ id: 'Model-Q4_K_M.gguf', title: 'Q4_K_M', name: 'Model-Q4_K_M.gguf', kind: 'gguf', parts: 1, bytes: 10, offered: true, why_not: null, why: null, missing: 0 }],
+  picture_readers: [], complete: true, downloaded: false };
+
+test('a repository name is owner/name, nothing else', () => {
+  assert.equal(cleanRepo(' someone/Model-GGUF '), 'someone/Model-GGUF');
+  for (const bad of ['', 'model', 'a/b/c', '../x', '-a/b', 'a/-b', 'a b/c', 'https://huggingface.co/a/b', undefined])
+    assert.throws(() => cleanRepo(bad), /owner\/name/, String(bad));
+});
+
+test('a download names a commit and a size from the list', () => {
+  assert.deepEqual(cleanDownload({ repo: 'someone/Model-GGUF', revision: SHA, choice: 'Q4/Model-Q4_K_M-00001-of-00002.gguf' }),
+    { repo: 'someone/Model-GGUF', revision: SHA, choice: 'Q4/Model-Q4_K_M-00001-of-00002.gguf' });
+  assert.throws(() => cleanDownload({ repo: 'someone/Model-GGUF', revision: 'main', choice: 'a.gguf' }), /List the sizes again/);
+  for (const choice of ['', '../a.gguf', 'a/../b.gguf', '-x', '/abs.gguf', 'a b.gguf'])
+    assert.throws(() => cleanDownload({ repo: 'someone/Model-GGUF', revision: SHA, choice }), /Choose a size/, choice);
+});
+
+test('the sizes come from Control, which may reach the network', async () => {
+  const { calls, control: c } = control(async () => ({ code: 0, json: FILES, stderr: '' }));
+  const got = await createModelSearch({ control: c }).files('someone/Model-GGUF');
+  assert.deepEqual(calls[0].args, ['models', 'files', 'someone/Model-GGUF', '--output', 'json']);
+  assert.equal(calls[0].options.acquire, true);
+  assert.equal(got.sizes[0].title, 'Q4_K_M');
+  assert.equal(got.ok, undefined);
+  await assert.rejects(async () => createModelSearch({ control: c }).files('--help'), /owner\/name/);
+  assert.equal(calls.length, 1);
+});
+
+test('the download goes to the models folder, tied to this app', async () => {
+  const { calls, control: c } = control(async () => ({ code: 0, json: { schema_version: 1, ok: true, item: { id: 'd1', state: 'queued' }, folder: '/m/someone--Model-GGUF', first: '/m/someone--Model-GGUF/Model-Q4_K_M.gguf' }, stderr: '' }));
+  const search = createModelSearch({ control: c, folder: () => '/m' });
+  const got = await search.download({ repo: 'someone/Model-GGUF', revision: SHA, choice: 'Model-Q4_K_M.gguf', dest: '/elsewhere' });
+  assert.deepEqual(calls[0].args, ['downloads', 'add-hub', 'someone/Model-GGUF', '--revision', SHA, '--choice', 'Model-Q4_K_M.gguf', '--dest', '/m', '--owner-pid', String(process.pid), '--output', 'json']);
+  assert.equal(calls[0].options.acquire, true);
+  assert.deepEqual(got, { item: { id: 'd1', state: 'queued' }, folder: '/m/someone--Model-GGUF', first: '/m/someone--Model-GGUF/Model-Q4_K_M.gguf' });
+  await assert.rejects(async () => createModelSearch({ control: c }).download({ repo: 'someone/Model-GGUF', revision: SHA, choice: 'Model-Q4_K_M.gguf' }), /models folder/);
+});
+
+test('a size Control refuses is its sentence, with its exit code', async () => {
+  const { control: c } = control(async () => ({ code: 5, json: { schema_version: 1, ok: false, error: { code: 5, message: 'Q4_K_M needs 11.0 GB free in /m' } }, stderr: '' }));
+  await assert.rejects(createModelSearch({ control: c, folder: () => '/m' }).download({ repo: 'someone/Model-GGUF', revision: SHA, choice: 'Model-Q4_K_M.gguf' }),
+    e => /needs 11.0 GB free/.test(e.message) && e.exitCode === 5);
+});
+
+test('the size routes and the size view are wired', () => {
+  const index = readFileSync(new URL('../server/index.mjs', import.meta.url), 'utf8');
+  assert.match(index, /path==='\/api\/native\/models\/files'&&method==='GET'/);
+  assert.match(index, /path==='\/api\/native\/models\/download'&&method==='POST'/);
+  const dialog = readFileSync(new URL('../src/components/HubModelSearch.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /\/api\/native\/models\/files\?repo=/);
+  assert.match(dialog, /'\/api\/native\/models\/download', \{ repo: files\.repo, revision: files\.revision, choice: size\.id \}/);
+  assert.match(dialog, /<DownloadRow item=\{item\}/);
 });

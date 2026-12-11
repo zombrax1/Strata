@@ -190,6 +190,10 @@ def parser() -> argparse.ArgumentParser:
     models_search.add_argument("--all", dest="show_all", action="store_true", help="also the matches that hold no .strata or .gguf file")
     models_search.add_argument("--limit", type=int, default=30, help="how many to list (1 to 100, default 30)")
     models_search.add_argument("--output", choices=("human", "json"), default="human")
+    models_files = models_sp.add_parser("files", help="the sizes of one Hugging Face model repository, with their download size (downloads nothing)")
+    models_files.add_argument("repo", metavar="OWNER/NAME")
+    models_files.add_argument("--revision", help="a commit of the repository (default: its current one)")
+    models_files.add_argument("--output", choices=("human", "json"), default="human")
     models_import = models_sp.add_parser("import", help="preview an existing GGUF file set without adopting it")
     models_import.add_argument("path", metavar="PATH")
     models_import.add_argument("--plan", action="store_true", required=True,
@@ -620,6 +624,14 @@ def _models(a: argparse.Namespace) -> int:
         except (models_search.SearchError, acquisition.AcquisitionRefused) as exc:
             return _error(str(exc), 5, a.output == "json")
         return _success(result, machine=a.output == "json", human=models_search.words(result))
+    if a.models_command == "files":
+        from strata_cli import hub_files
+        from strata_control import acquisition
+        try:
+            result = hub_files.files(a.repo, revision=a.revision)
+        except (hub_files.HubError, acquisition.AcquisitionRefused) as exc:
+            return _error(str(exc), 5, a.output == "json")
+        return _success(result, machine=a.output == "json", human=hub_files.words(result))
     if a.models_command == "import":
         result = models.plan_import(a.path)
         if result["issues"]:

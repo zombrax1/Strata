@@ -198,7 +198,7 @@ if (control) {
   };
 }
 const fileDownloads=createDownloads({control});
-const modelSearch=createModelSearch({control});
+const modelSearch=createModelSearch({control,folder:()=>native.state().downloadDirectory??store.MODELS_DIR});
 const native=createNativeControl({control,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:bundledEngine,appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
 /* The agent: chats become DeepSeek Harness sessions when that component is installed. It is a separate
    pinned component (STRATA_HARNESS_DIR), not part of this host, so its absence is a visible capability
@@ -1454,6 +1454,8 @@ async function api(req, res, path, method, url) {
   if(path.startsWith('/api/native/files/verify/')&&method==='GET')return json(res,200,fileDownloads.verifyStatus(decodeURIComponent(path.slice('/api/native/files/verify/'.length))));
   if(path.startsWith('/api/native/files/verify/')&&method==='DELETE')return json(res,200,fileDownloads.cancelVerify(decodeURIComponent(path.slice('/api/native/files/verify/'.length))));
   /* "Find models on Hugging Face" (Control's `strata models search`): a list of repositories, nothing is downloaded. */
+  if(path==='/api/native/models/files'&&method==='GET'){try{return json(res,200,await modelSearch.files(url.searchParams.get('repo')));}catch(err){return error(res,err.exitCode===5?502:400,err.message);}}
+  if(path==='/api/native/models/download'&&method==='POST'){try{return json(res,202,await modelSearch.download(await readBody(req)));}catch(err){return error(res,err.exitCode===5?409:400,err.message);}}
   if(path==='/api/native/models/search'&&method==='GET'){try{return json(res,200,await modelSearch.search(url.searchParams));}catch(err){return error(res,err.exitCode===5?502:400,err.message);}}
   if(path==='/api/native/downloads'&&method==='GET')return json(res,200,await fileDownloads.list());
   if(path==='/api/native/downloads'&&method==='POST')return json(res,202,{item:await fileDownloads.add(await readBody(req))});

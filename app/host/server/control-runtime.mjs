@@ -395,6 +395,19 @@ export function createControl({ control = findControl(), env = process.env, run 
       if (result.json?.ok) { const { ok, schema_version, ...rest } = result.json; return rest; }
       throw failure(result, 'The list of models on Hugging Face could not be read.');
     },
+    /** The sizes of one Hugging Face repository at its current commit (`strata models files`): a list, nothing is downloaded. */
+    async modelFiles(repo) {
+      const result = await call(['models', 'files', repo, '--output', 'json'], { timeoutMs: 120_000, acquire: true });
+      if (result.json?.ok) { const { ok, schema_version, ...rest } = result.json; return rest; }
+      throw failure(result, 'The files of this repository could not be read.');
+    },
+    /** Queue one size of a Hugging Face repository (`strata downloads add-hub`): Control reads the files, sizes and SHA-256 again at that commit, so nothing the page sends about them is used. */
+    async downloadsAddHub({ repo, revision, choice, dest, ownerPid = process.pid }) {
+      const args = ['downloads', 'add-hub', repo, '--revision', revision, '--choice', choice, '--dest', dest, ...(ownerPid ? ['--owner-pid', String(ownerPid)] : []), '--output', 'json'];
+      const result = await call(args, { timeoutMs: 120_000, acquire: true });
+      if (result.json?.ok) return { item: result.json.item, folder: result.json.folder, first: result.json.first };
+      throw failure(result, 'The download could not be started.');
+    },
     /** The background downloads (`strata downloads list`): { items: [{id, title, state, percent, done_bytes, total_bytes, speed_bps, eta_s, phase, files: [...]}], active, worker }. */
     async downloadsList() {
       const result = await call(['downloads', 'list', '--output', 'json'], { timeoutMs: 30_000 });

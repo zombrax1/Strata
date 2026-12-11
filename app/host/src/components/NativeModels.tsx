@@ -320,7 +320,7 @@ export function NativeModels({ onOtherModels, onReady, onImport, onConnectEngine
   
   <NativeDeleteDialog id={deleting} onClose={() => setDeleting(null)}/>
   <NativeResetDialog id={resetting} installValues={downloadValues} onClose={() => setResetting(null)} onStarted={setJobId}/>
-  <HubModelSearch open={hub} onClose={() => setHub(false)} onUseFiles={() => { setHub(false); (onImport ?? onOtherModels)(); }}/>
+  <HubModelSearch open={hub} onClose={() => setHub(false)} onUseFiles={path => { setHub(false); if (path) { const [route, query] = window.location.hash.replace(/^#/, '').split('?'); const next = new URLSearchParams(query ?? ''); next.set('path', path); window.history.replaceState(window.history.state, '', `#${route}?${next}`); } (onImport ?? onOtherModels)(); }}/>
   <Dialog open={manage} className="native-manage-dialog" title={tr("Manage models")} onClose={() => setManage(false)} actions={<><Btn variant="ghost" size="sm" icon="folder" className="native-manage-import" onClick={() => { setManage(false); (onImport ?? onOtherModels)(); }}>{tr("Use local model files (.strata or .gguf)…")}</Btn><Btn variant="ghost" size="sm" icon="search" onClick={() => { setManage(false); setHub(true); }}>{tr("Find models on Hugging Face…")}</Btn><Btn variant="primary" onClick={() => setManage(false)}>{tr("Done")}</Btn></>}><div className="native-manage">
    {tr(downloaded.some(m => !m.retired && (m.ready || m.diskGb)) ? <div className="native-manage-list" role="list">{tr(downloaded.filter(m => !m.retired && (m.ready || m.diskGb)).map(m => {
      const v = allSizes.find(x => x.id === m.model);

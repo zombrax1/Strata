@@ -29,9 +29,37 @@ export function searchQuery(params) {
   return { words: searchWords(get('q') ?? ''), official: flag(get('official')), all: flag(get('all')), limit: Number.isInteger(n) && n >= 1 && n <= MAX_LIMIT ? n : 30 };
 }
 
-export function createModelSearch({ control }) {
+const REPO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
+const REVISION = /^[0-9a-f]{40}$/;
+const CHOICE = /^[A-Za-z0-9][A-Za-z0-9._+\/-]{0,399}$/;
+
+/** A repository name from the page (owner/name). Throws a sentence. */
+export function cleanRepo(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!REPO.test(text)) throw new Error('That is not a Hugging Face repository name (owner/name).');
+  return text;
+}
+
+/** The download the page asks for: a repository, the commit it was listed at, and the id of a size. Nothing about sizes or hashes is taken from it. */
+export function cleanDownload(body) {
+  const repo = cleanRepo(body?.repo);
+  const revision = typeof body?.revision === 'string' ? body.revision.trim() : '';
+  if (!REVISION.test(revision)) throw new Error('List the sizes again, then choose one.');
+  const choice = typeof body?.choice === 'string' ? body.choice : '';
+  if (!CHOICE.test(choice) || choice.split('/').some(p => p === '..' || p === '.')) throw new Error('Choose a size from the list.');
+  return { repo, revision, choice };
+}
+
+export function createModelSearch({ control, folder = () => null }) {
   const need = () => { if (!control) throw new Error('This is part of the Strata app.'); return control; };
   return {
     search(params) { return need().modelsSearch(searchQuery(params)); },
+    files(repo) { return need().modelFiles(cleanRepo(repo)); },
+    /** Queue the size in the models folder the app downloads into (the same folder the Models screen shows). */
+    download(body) {
+      const pick = cleanDownload(body), dest = folder();
+      if (!dest) throw new Error('Choose a models folder first.');
+      return need().downloadsAddHub({ ...pick, dest });
+    },
   };
 }
