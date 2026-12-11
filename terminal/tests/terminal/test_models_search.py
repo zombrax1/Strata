@@ -223,3 +223,43 @@ class Command(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Architecture(unittest.TestCase):
+    """The list asks for each repository's GGUF architecture and hides those Strata does not run (the list Use local model files checks against)."""
+
+    def test_the_list_is_asked_for_the_architecture(self):
+        tagged, named = MS.urls("https://huggingface.co", ["qwen4"])
+        for url in (tagged, named):
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            self.assertEqual(query["expand[]"], list(MS.EXPAND))
+            self.assertNotIn("full", query)
+        self.assertIn("full=true", MS.urls("https://huggingface.co", expand=False)[0])
+
+    def test_a_kind_strata_does_not_run_is_hidden_and_counted(self):
+        runs = repo("someone/Qwen36-strata-GGUF", tags=["strata"], files=["a.gguf"], gguf={"architecture": "qwen35moe", "total": 1})
+        llama = repo("someone/Llama-strata-GGUF", tags=["strata"], files=["b.gguf"], gguf={"architecture": "llama"}, downloads=10_000)
+        own = repo("someone/x-strata", tags=["strata"], files=["x.strata"])
+        odd = repo("someone/y-strata", tags=["strata"], files=["y.gguf"], gguf={"architecture": "x\nFAKE LINE"})
+        got = MS.search(open_fn=Net(tagged=[runs, llama, own, odd]), mirror="")
+        by = {r["repo"]: r for r in got["repositories"]}
+        self.assertEqual(set(by), {"someone/Qwen36-strata-GGUF", "someone/x-strata", "someone/y-strata"})
+        self.assertEqual((by["someone/Qwen36-strata-GGUF"]["architecture"], by["someone/Qwen36-strata-GGUF"]["runs"]), ("qwen35moe", True))
+        self.assertEqual((by["someone/x-strata"]["runs"], by["someone/y-strata"]["architecture"]), (None, None))
+        self.assertEqual(got["hidden_not_runnable"], 1)
+        self.assertIn("1 more hold a kind of model Strata does not run", MS.words(got))
+        every = MS.search(open_fn=Net(tagged=[runs, llama]), mirror="", show_all=True)
+        self.assertEqual(len(every["repositories"]), 2)
+        self.assertEqual(every["hidden_not_runnable"], 0)
+
+    def test_a_mirror_that_refuses_expand_still_lists(self):
+        class Mirror(Net):
+            def __call__(self, request, timeout=None):
+                if "expand" in request.full_url:
+                    self.urls.append(request.full_url)
+                    raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, None)
+                return super().__call__(request, timeout)
+        net = Mirror(tagged=[TAGGED])
+        got = MS.search(open_fn=net, mirror="")
+        self.assertEqual([r["repo"] for r in got["repositories"]], ["someone/Tiny-Tune"])
+        self.assertTrue(all("full=true" in u for u in net.urls if "expand" not in u))

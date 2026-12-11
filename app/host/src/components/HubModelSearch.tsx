@@ -18,11 +18,16 @@ export interface HubRepository {
     license: string | null;
     last_modified: string | null;
     gated: boolean;
+    /** The architecture of its GGUF files as Hugging Face reports it, and whether Strata runs it (null: not reported). */
+    architecture?: string | null;
+    runs?: boolean | null;
 }
 export interface HubSearchResult {
     source: string;
     repositories: HubRepository[];
     more: number;
+    /** Repositories left out because they hold a kind of model Strata does not run. */
+    hidden_not_runnable?: number;
     complete?: boolean;
 }
 
@@ -47,7 +52,10 @@ export interface HubSize {
     bytes: number;
     offered: boolean;
     why_not: string | null;
-    why: 'parts' | 'hash' | null;
+    why: 'parts' | 'hash' | 'arch' | 'unread' | null;
+    /** `general.architecture` from the first bytes of its .gguf file, and whether Strata runs that kind of model (null: not read). */
+    architecture?: string | null;
+    runs?: boolean | null;
     missing: number;
     /** The files a model needs beside it and that come with this size (its per-layer embeddings table); `bytes` above counts them. */
     with?: { id: string; name: string; role: 'ple'; bytes: number; parts: number }[];
@@ -59,7 +67,8 @@ export interface HubFiles {
     official: boolean;
     gated: boolean;
     license: string | null;
-    no_download: 'own' | 'gated' | null;
+    no_download: 'own' | 'gated' | 'layout' | null;
+    other_files?: string[];
     sizes: HubSize[];
     picture_readers: { name: string; bytes: number }[];
     draft_layers?: { name: string; bytes: number }[];
@@ -112,10 +121,11 @@ export function HubModelSearch({ open, onClose, onUseFiles }: {
   <div className="hub-search__list" aria-busy={pending}>
    {pending ? <p className="small muted" role="status">{tr("Searching…")}</p> : rows.length ? <ul className="hub-search__rows">{rows.map(r => <li key={r.repo}>
      <div className="hub-search__name"><strong title={r.repo}>{r.repo}</strong><span className={`version-tag ${r.official ? 'hub-search__official' : 'version-tag--have'}`}>{tr(r.official ? 'Official' : 'Community')}</span></div>
-     <p className="xs muted">{[fileCounts(r), tr("{0} downloads", [r.downloads.toLocaleString(localeTag())]), r.license ?? '', r.last_modified ? tr("Updated {0}", [r.last_modified]) : '', r.gated ? tr("Access on request") : ''].filter(Boolean).join(' · ')}</p>
+     <p className="xs muted">{[fileCounts(r), r.architecture ?? '', tr("{0} downloads", [r.downloads.toLocaleString(localeTag())]), r.license ?? '', r.last_modified ? tr("Updated {0}", [r.last_modified]) : '', r.gated ? tr("Access on request") : ''].filter(Boolean).join(' · ')}</p>
      <span className="hub-search__row-actions"><Btn size="sm" variant="primary" icon="download" onClick={() => setRepo(r)}>{tr("Choose a size")}</Btn><Btn size="sm" variant="ghost" icon="link" disabled={!/^https:\/\//.test(r.url)} title={tr("Open page")} aria-label={tr("Open page")} onClick={() => void openExternal(r.url)}/></span>
     </li>)}</ul> : result ? <p className="small muted">{tr("No repository matched.")}</p> : null}
   </div>
+  {result?.hidden_not_runnable && !pending ? <p className="xs muted">{tr("{0} more repositories are hidden: they hold a kind of model Strata does not run.", [String(result.hidden_not_runnable)])}</p> : null}
   {error ? <ErrorNotice message={error}/> : null}
  </Dialog>;
 }
@@ -144,6 +154,11 @@ function RepoSizes({ open, repo, onBack, onClose, onUseFiles }: {
         return () => { live = false; };
     }, [repo.repo]);
     const size = files?.sizes.find(s => s.id === picked && s.offered);
+    // Only the sizes Strata runs are listed: the others are counted, with the reason, in one line under the list.
+    const shown = files ? files.sizes.filter(s => files.no_download || s.runs !== false && s.runs !== null) : [];
+    const foreign = files && !files.no_download ? files.sizes.filter(s => s.runs === false) : [];
+    const unread = files && !files.no_download ? files.sizes.filter(s => s.runs === null) : [];
+    const kinds = [...new Set(foreign.map(s => s.architecture).filter(Boolean))].join(', ');
     const item: DownloadItem | undefined = queued ? downloads.items.find(i => i.id === queued.id) : undefined;
     async function download() {
         if (!files || !size)
@@ -166,10 +181,10 @@ function RepoSizes({ open, repo, onBack, onClose, onUseFiles }: {
     // The button that moves things on sits in the footer, where it is always in sight however long the list is.
     const action = files?.no_download === 'own' ? <Btn variant="primary" icon="models" onClick={onClose}>{tr("Show the model list")}</Btn>
         : item?.state === 'done' && onUseFiles && queued ? <Btn variant="primary" icon="models" onClick={() => onUseFiles(queued.first)}>{tr("Use this model")}</Btn>
-            : files && !files.no_download && files.sizes.length && !queued ? <Btn variant="primary" icon="download" disabled={!size || starting} onClick={() => void download()}>{size ? tr("Download {0} ({1})", [size.title, bytesLabel(size.bytes)]) : tr("Download")}</Btn>
+            : files && !files.no_download && shown.some(s => s.offered) && !queued ? <Btn variant="primary" icon="download" disabled={!size || starting} onClick={() => void download()}>{size ? tr("Download {0} ({1})", [size.title, bytesLabel(size.bytes)]) : tr("Download")}</Btn>
                 : null;
     return <Dialog open={open} title={tr("Find models on Hugging Face")} className="hub-search-dialog" onClose={onClose} actions={<>
-   {folder && !queued && files && !files.no_download && files.sizes.length ? <span className="xs muted hub-repo__folder" title={folder}>{tr("Saved in {0}", [folder])}</span> : null}
+   {folder && !queued && files && !files.no_download && shown.some(s => s.offered) ? <span className="xs muted hub-repo__folder" title={folder}>{tr("Saved in {0}", [folder])}</span> : null}
    <Btn variant={action ? 'ghost' : 'primary'} onClick={onClose}>{tr("Done")}</Btn>{action}
   </>}>
   <div className="hub-repo">
@@ -181,8 +196,10 @@ function RepoSizes({ open, repo, onBack, onClose, onUseFiles }: {
   {pending ? <p className="small muted" role="status">{tr("Reading the files of this repository…")}</p> : null}
   {files?.no_download === 'own' ? <div className="hub-search__note small" role="note"><Icon name="info" size={16}/><span>{tr("This is one of Strata's own models: choose it in the model list, where Strata downloads every part it needs.")}</span></div> : null}
   {files?.no_download === 'gated' ? <div className="hub-search__note small" role="note"><Icon name="warning" size={16}/><span>{tr("This repository needs an access request on huggingface.co, so Strata cannot download it.")}</span></div> : null}
+  {files?.no_download === 'layout' ? <div className="hub-search__note small" role="note"><Icon name="warning" size={16}/><span>{tr("This model is made of more than .gguf and .strata files ({0}): Strata cannot tell which of them a size needs, so it does not download it from here.", [(files.other_files ?? []).slice(0, 3).join(', ')])}</span></div> : null}
+  {files && files.sizes.length && !shown.length && foreign.length ? <div className="hub-search__note small" role="note"><Icon name="info" size={16}/><span>{tr("Strata does not run the kind of model in this repository ({0}).", [kinds])}</span></div> : null}
   {files && !files.sizes.length ? <p className="small muted">{tr("No .gguf or .strata model file is in this repository.")}</p> : null}
-  {files && files.sizes.length && !queued ? <div className="hub-sizes" role="radiogroup" aria-label={tr("Sizes")}>{files.sizes.map(s => {
+  {files && shown.length && !queued ? <div className="hub-sizes" role="radiogroup" aria-label={tr("Sizes")}>{shown.map(s => {
             const can = s.offered && !queued;
             return <button key={s.id} type="button" role="radio" aria-checked={picked === s.id} disabled={!can} className="hub-size" data-picked={picked === s.id || undefined} onClick={() => setPicked(s.id)}>
        <span className="hub-size__dot" aria-hidden="true"/>
@@ -190,6 +207,8 @@ function RepoSizes({ open, repo, onBack, onClose, onUseFiles }: {
        <span className="hub-size__bytes">{bytesLabel(s.bytes)}</span>
       </button>;
         })}</div> : null}
+  {foreign.length && shown.length && !queued ? <p className="xs muted">{tr("{0} sizes are hidden: Strata does not run their kind of model ({1}).", [String(foreign.length), kinds])}</p> : null}
+  {unread.length && !queued ? <p className="xs muted">{tr("{0} sizes are hidden: their files could not be read, so Strata cannot tell what model they are.", [String(unread.length)])}</p> : null}
   {files && !files.complete ? <p className="small muted">{tr("The repository has more files than were read: some sizes may be missing.")}</p> : null}
   {files?.picture_readers.length && !files.no_download && !queued ? <p className="xs muted">{tr("This downloads the text model. Its picture reader ({0}) is not included.", [files.picture_readers.map(f => f.name).join(', ')])}</p> : null}
   {files?.draft_layers?.length && !files.no_download && !queued ? <p className="xs muted">{tr("Its draft layer ({0}) is not included.", [files.draft_layers.map(f => f.name).join(', ')])}</p> : null}

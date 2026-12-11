@@ -37,6 +37,8 @@ MAX_CONFIGS = 128
 MAX_IMPORT_SHARDS = 128
 SHARD = re.compile(r"(.+)-(\d{5})-of-(\d{5})\.gguf\Z", re.I)
 INKLING_ARCHS = frozenset({"inkling2", "inkling2_loop"})
+#: the GGUF architectures a local file set may have (plan_import); `strata models files` offers a Hugging Face size only when its header has one of them
+IMPORT_ARCHS = frozenset({"qwen4exp", "qwen35moe", "hy_v4_flash"}) | INKLING_ARCHS
 STRATA_MAGIC = b"STRATA\x00\x01"
 SUPPORTED_SELECTIONS = frozenset({"qwen/Q2_0", "qwen/IQ2_XS", "qwen/IQ3_XXS", "qwen/IQ3_S",
                                    "swift/IQ2_XS", "swift/IQ3_XXS", "swift/IQ3_S", "coder/IQ1_M",
@@ -1073,7 +1075,7 @@ def plan_import(raw_path: str) -> dict:
             observed_experts.update(inspected["expert_tensor_types"])
             observed_tensor_count += inspected["tensor_count_scanned"]
             observed_payload += int(inspected.get("payload_bytes_required") or 0)
-            if inspected["architecture"] is not None and inspected["architecture"] not in ("qwen4exp", "qwen35moe", "hy_v4_flash", *INKLING_ARCHS):
+            if inspected["architecture"] is not None and inspected["architecture"] not in IMPORT_ARCHS:
                 issues.append(f"{item.name}: unsupported_architecture")
     q36_candidate = None
     inkling_candidate = None

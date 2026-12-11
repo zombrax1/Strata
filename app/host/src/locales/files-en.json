@@ -67,5 +67,10 @@
  "fl66": "This repository needs an access request on huggingface.co, so Strata cannot download it.",
  "fl67": "Version {0}",
  "fl68": "Its draft layer ({0}) is not included.",
- "fl69": "+ per-layer embeddings ({0}, {1})"
+ "fl69": "+ per-layer embeddings ({0}, {1})",
+ "fl70": "This model is made of more than .gguf and .strata files ({0}): Strata cannot tell which of them a size needs, so it does not download it from here.",
+ "fl71": "Strata does not run the kind of model in this repository ({0}).",
+ "fl72": "{0} sizes are hidden: Strata does not run their kind of model ({1}).",
+ "fl73": "{0} sizes are hidden: their files could not be read, so Strata cannot tell what model they are.",
+ "fl74": "{0} more repositories are hidden: they hold a kind of model Strata does not run."
 }

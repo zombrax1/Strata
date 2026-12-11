@@ -39,15 +39,31 @@ TREE = [
 ]
 
 
-class Hub:
-    """Stands in for netpolicy.urlopen: the model info and its tree."""
+def gguf_head(arch, before=()):
+    """The first bytes of a GGUF file: magic, version 3, the counts, then keys (`before`: (key, type, packed value) ahead of general.architecture)."""
+    import struct
+    s = lambda t: struct.pack("<Q", len(t.encode())) + t.encode()     # noqa: E731
+    keys = [s(k) + struct.pack("<I", kind) + value for k, kind, value in before] + [s("general.architecture") + struct.pack("<I", 8) + s(arch)]
+    return b"GGUF" + struct.pack("<IQQ", 3, 0, len(keys)) + b"".join(keys) + b"\0" * 64
 
-    def __init__(self, repo="someone/Model-GGUF", tree=TREE, gated=False, sha=SHA):
-        self.repo, self.tree, self.gated, self.sha, self.urls = repo, tree, gated, sha, []
+
+class Hub:
+    """Stands in for netpolicy.urlopen: the model info, its tree, and the first bytes of a file (`archs`: path -> architecture, default qwen35moe;
+    None: the file cannot be read)."""
+
+    def __init__(self, repo="someone/Model-GGUF", tree=TREE, gated=False, sha=SHA, archs=None):
+        self.repo, self.tree, self.gated, self.sha, self.urls, self.archs, self.ranges = repo, tree, gated, sha, [], archs or {}, []
 
     def __call__(self, request, timeout=None):
         self.urls.append(request.full_url)
         path = urllib.parse.urlsplit(request.full_url).path
+        resolve = f"/{self.repo}/resolve/{self.sha}/"
+        if path.startswith(resolve):
+            self.ranges.append(request.get_header("Range"))
+            arch = self.archs.get(urllib.parse.unquote(path[len(resolve):]), "qwen35moe")
+            if arch is None:
+                raise OSError("connection reset")
+            return io.BytesIO(gguf_head(arch))
         if path == f"/api/models/{self.repo}":
             body = {"id": self.repo, "sha": self.sha, "gated": self.gated, "tags": ["gguf", "license:apache-2.0"]}
         elif path.startswith(f"/api/models/{self.repo}/tree/"):
@@ -181,6 +197,68 @@ class Companions(unittest.TestCase):
         got = H.files("someone/Model-GGUF", open_fn=Hub(tree=tree), mirror="")
         self.assertEqual([(c["offered"], c["why"]) for c in got["sizes"]], [(False, "hash")])
         self.assertIn("per-layer embeddings file ple.gguf", got["sizes"][0]["why_not"])
+
+
+class Packs(unittest.TestCase):
+    """An NVFP4 Strata pack (Maximilian228/...-Strata and its variants): a pack/ folder beside a dense GGUF, the PLE table and the token embedding.
+    No size of it is offered: the dense GGUF with the table was still not a model that starts."""
+
+    TREE = [{"type": "directory", "path": "pack"},
+            lfs("pack/experts.bin", 67_948_118_016, H256("1")), lfs("pack/dense.bin", 1_538_035_200, H256("2")),
+            {"type": "file", "path": "pack/index.txt", "size": 93_663}, {"type": "file", "path": "pack/tokenizer/vocab.json", "size": 5_737_005},
+            lfs("huihui-nvfp4-dense.gguf", 5_991_569_472, H256("3")), lfs("ple-fp8.gguf", 51_200_246_176, H256("4")),
+            lfs("token-embd-bf16.gguf", 1_271_398_656, H256("5")), {"type": "file", "path": "README.md", "size": 900}]
+
+    def test_no_size_is_offered_and_the_reason_names_the_pack(self):
+        net = Hub("Maximilian228/Huihui-Qwen3.8-Flash-Next-abliterated-NVFP4-GPTQ-Strata", self.TREE)
+        got = H.files("Maximilian228/Huihui-Qwen3.8-Flash-Next-abliterated-NVFP4-GPTQ-Strata", open_fn=net, mirror="")
+        self.assertEqual(got["no_download"], "layout")
+        self.assertEqual(got["other_files"], ["pack/dense.bin", "pack/experts.bin", "pack/index.txt", "pack/tokenizer/vocab.json"])
+        self.assertFalse(any(c["offered"] for c in got["sizes"]))
+        self.assertIn("pack/dense.bin", H.words(got))
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(H.HubError, "more than .gguf and .strata files"):
+            H.plan("Maximilian228/Huihui-Qwen3.8-Flash-Next-abliterated-NVFP4-GPTQ-Strata", SHA, "huihui-nvfp4-dense.gguf", d, open_fn=net, mirror="")
+
+    def test_a_plain_gguf_repository_with_small_extras_is_not_a_pack(self):
+        tree = [lfs("Model-Q4_K_M.gguf", 21_000_000_000, H256("1")), {"type": "file", "path": "config.json", "size": 2_000},
+                lfs("images/card.png", 3_000_000, H256("2")), {"type": "file", "path": "tokenizer.json", "size": 12_000_000}]
+        self.assertEqual(H.foreign(tree), [])
+        self.assertIsNone(H.files("someone/Model-GGUF", open_fn=Hub(tree=tree), mirror="")["no_download"])
+
+
+class Runs(unittest.TestCase):
+    """Only a size whose GGUF header names an architecture Strata runs (the rule of Use local model files) is offered: no list of repositories."""
+
+    TREE = [lfs("Model-Q4_K_M.gguf", 21_000_000_000, H256("1")), lfs("Model-Q2_K.gguf", 13_000_000_000, H256("2")),
+            lfs("Q8_0/Model-Q8_0-00001-of-00002.gguf", 30_000_000_000, H256("3")), lfs("Q8_0/Model-Q8_0-00002-of-00002.gguf", 7_000_000_000, H256("4"))]
+
+    def test_the_architecture_comes_from_the_first_bytes(self):
+        import struct
+        vocab = struct.pack("<IQ", 8, 2) + b"".join(struct.pack("<Q", len(t)) + t for t in (b"<s>", b"hello"))
+        head = gguf_head("qwen4exp", before=[("general.name", 8, struct.pack("<Q", 4) + b"Qwen"), ("tokenizer.ggml.tokens", 9, vocab),
+                                             ("general.file_type", 4, struct.pack("<I", 15))])
+        self.assertEqual(H.arch_of(head), "qwen4exp")
+        self.assertIsNone(H.arch_of(head[:40]))
+        self.assertIsNone(H.arch_of(b"PK\x03\x04" + head[4:]))
+        self.assertIsNone(H.arch_of(b""))
+
+    def test_sizes_strata_does_not_run_are_not_offered(self):
+        net = Hub(tree=self.TREE, archs={"Model-Q2_K.gguf": "llama", "Q8_0/Model-Q8_0-00001-of-00002.gguf": None})
+        got = H.files("someone/Model-GGUF", open_fn=net, mirror="")
+        by = {c["title"]: c for c in got["sizes"]}
+        self.assertEqual((by["Q4_K_M"]["offered"], by["Q4_K_M"]["architecture"], by["Q4_K_M"]["runs"]), (True, "qwen35moe", True))
+        self.assertEqual((by["Q2_K"]["offered"], by["Q2_K"]["why"], by["Q2_K"]["architecture"]), (False, "arch", "llama"))
+        self.assertEqual((by["Q8_0"]["offered"], by["Q8_0"]["why"], by["Q8_0"]["runs"]), (False, "unread", None))
+        self.assertEqual(got["sizes"][0]["title"], "Q4_K_M", "a size that runs comes first")
+        self.assertTrue(all(r == f"bytes=0-{H.HEADER_BYTES - 1}" for r in net.ranges))
+        self.assertIn("/resolve/" + SHA + "/Q8_0/Model-Q8_0-00001-of-00002.gguf", " ".join(net.urls), "a split size is read at its first part")
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(H.HubError, "does not run llama models"):
+            H.plan("someone/Model-GGUF", SHA, "Model-Q2_K.gguf", d, open_fn=net, mirror="")
+
+    def test_the_local_check_and_the_picker_share_one_list(self):
+        from strata_control import models
+        self.assertTrue({"qwen4exp", "qwen35moe", "hy_v4_flash", "inkling2"} <= models.IMPORT_ARCHS)
+        self.assertNotIn("llama", models.IMPORT_ARCHS)
 
 
 class Address(unittest.TestCase):

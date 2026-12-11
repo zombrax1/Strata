@@ -49,11 +49,15 @@ hardware drivers. Models and updates need an internet connection to download.
 
 To look for other Strata models, choose **Find models on Hugging Face…** in **Models**. It lists the model repositories
 that have the tag `strata` or "strata" in their name, Strata's own first, with their `.strata` and `.gguf` files,
-downloads and licence. **Open page** opens one in your browser. Nothing is downloaded from this list.
+downloads and licence. A repository whose model is of a kind Strata does not run (Hugging Face names its architecture) is left
+out, and the list says how many were. **Open page** opens one in your browser. Nothing is downloaded from this list.
 
 **Choose a size** shows the sizes in one repository: each `.gguf` build (split files count as one) and each `.strata`
 file, smallest first, with its download size. When the repository has a per-layer embeddings (PLE) file, which a
-Qwen4-family model needs beside it, each size downloads it with the model. Pick one and press **Download**. The files go into your models folder,
+Qwen4-family model needs beside it, each size downloads it with the model. Before a size is offered, Strata reads the first
+megabyte of its file and checks its architecture, the same check **Use local model files** makes; a size of another kind of
+model is hidden. A repository whose model needs more than `.gguf` and `.strata` files (a `pack/` folder, for example) is
+not downloaded from here, because a part of it would not start. Pick one and press **Download**. The files go into your models folder,
 in a folder named after the repository, with the same progress, pause and resume as other downloads. Strata checks
 each file against the SHA-256 that Hugging Face publishes for it, and offers no size without one. When the download is
 done, **Use this model** checks the files the way **Use local model files** does. A repository marked **Community** is

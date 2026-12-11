@@ -32,6 +32,12 @@ MAX_FILES = 20000                       # entries of one repository read (the tr
 SPACE_MARGIN = 1 << 30                  # free space kept beyond the download (1 GiB)
 OWN = "own"                             # the reasons a repository has no choices
 GATED = "gated"
+LAYOUT = "layout"
+LAYOUT_WORDS = ("This model is made of more than .gguf and .strata files ({}): Strata cannot tell which of them a size needs, "
+                "so it does not download it from here.")
+HEADER_BYTES = 1 << 20                  # the first bytes of a .gguf read to learn its architecture (general.architecture is among its first keys)
+MAX_HEADERS = 24                        # sizes whose header is read per listing; more are listed as not checked
+FOREIGN_BYTES = 100_000_000             # a file this large that is not .gguf/.strata is part of the model, not a picture of the model card
 
 
 class HubError(RuntimeError):
@@ -145,6 +151,114 @@ def choices(entries) -> tuple[list[dict], list[dict], list[dict]]:
     return out, side("picture"), side("mtp")
 
 
+def foreign(entries) -> list[str]:
+    """The files that say the model is not a set of .gguf/.strata files, one per size: a `pack/` folder (an NVFP4 Strata pack: experts.bin,
+    dense.bin, index.txt, its tokenizer, beside a dense GGUF, the PLE table and the token embedding) or any other large file (.bin, .safetensors ...).
+    Such a model needs files this list cannot pair with a size, so none is offered: a part of it would download and not start."""
+    out = []
+    for e in entries:
+        if not isinstance(e, dict) or e.get("type") != "file" or not isinstance(e.get("path"), str):
+            continue
+        path = e["path"]
+        if path.lower().endswith((".gguf", ".strata")):
+            continue
+        lfs = e.get("lfs") if isinstance(e.get("lfs"), dict) else {}
+        size = lfs.get("size", e.get("size"))
+        big = isinstance(size, int) and not isinstance(size, bool) and size >= FOREIGN_BYTES
+        if big or PurePosixPath(path).parts[0].lower() == "pack":
+            out.append(path)
+    return sorted(out, key=lambda p: (not p.lower().startswith("pack/"), p.lower()))
+
+
+_GGUF_FIXED = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+
+def arch_of(head: bytes) -> str | None:
+    """`general.architecture` from the first bytes of a GGUF file, or None when they are not a GGUF header or end before the key."""
+    import struct
+    if len(head) < 24 or head[:4] != b"GGUF":
+        return None
+    pos, end = 24, len(head)
+    n_kv = struct.unpack_from("<Q", head, 16)[0]
+
+    def string(at):
+        if at + 8 > end:
+            raise IndexError
+        n = struct.unpack_from("<Q", head, at)[0]
+        if at + 8 + n > end:
+            raise IndexError
+        return head[at + 8:at + 8 + n], at + 8 + n
+
+    def skip(kind, at):
+        if kind in _GGUF_FIXED:
+            return at + _GGUF_FIXED[kind]
+        if kind == 8:
+            return string(at)[1]
+        if kind == 9:
+            if at + 12 > end:
+                raise IndexError
+            inner, count = struct.unpack_from("<IQ", head, at)
+            at += 12
+            if inner in _GGUF_FIXED:
+                return at + _GGUF_FIXED[inner] * count
+            for _ in range(count):
+                at = skip(inner, at)
+                if at > end:
+                    raise IndexError
+            return at
+        raise ValueError(kind)
+    try:
+        for _ in range(min(n_kv, 100_000)):
+            key, pos = string(pos)
+            if pos + 4 > end:
+                return None
+            kind = struct.unpack_from("<I", head, pos)[0]
+            pos += 4
+            if key == b"general.architecture" and kind == 8:
+                value, _ = string(pos)
+                return value.decode("utf-8", "replace").strip().lower() or None
+            pos = skip(kind, pos)
+            if pos > end:
+                return None
+    except (IndexError, ValueError):
+        return None
+    return None
+
+
+def _head(url: str, open_fn) -> bytes | None:
+    """The first HEADER_BYTES of a file of the repository (a Range read; a server that sends the whole file is read no further). None when it cannot be read."""
+    from strata_control import netpolicy
+    request = urllib.request.Request(url, headers={"User-Agent": "strata", "Range": f"bytes=0-{HEADER_BYTES - 1}"})
+    try:
+        with netpolicy.open_url(open_fn or netpolicy.urlopen, request, limits=MS.CONNECT_LIMITS) as answer:
+            return answer.read(HEADER_BYTES)
+    except (netpolicy.NetFailure, OSError, ValueError):
+        return None
+
+
+def check_runs(sizes: list[dict], base: str, repo: str, sha: str, open_fn) -> None:
+    """Whether Strata runs each size: its architecture, read from the header of its first .gguf file, against the ones a local file may have
+    (models.IMPORT_ARCHS, the rule `Use local model files` applies). A .strata file is Strata's own format. A size Strata does not run, or whose
+    header could not be read, is not offered. This says the kind of model, not that every tensor of it loads: the scan checks that after the download."""
+    from strata_control.models import IMPORT_ARCHS
+    read = 0
+    for c in sizes:
+        c.setdefault("architecture", None)
+        if c["kind"] == "strata":
+            c["runs"] = True
+            continue
+        if read >= MAX_HEADERS:
+            c["runs"] = None
+        else:
+            read += 1
+            head = _head(f"{base}/{repo}/resolve/{sha}/{urllib.parse.quote(c['files'][0]['path'])}", open_fn)
+            c["architecture"] = arch_of(head) if head else None
+            c["runs"] = None if c["architecture"] is None else c["architecture"] in IMPORT_ARCHS
+        if c["runs"] is not True and c["offered"]:
+            c.update(offered=False, why="arch" if c["runs"] is False else "unread", missing=0,
+                     why_not=(f"Strata does not run {c['architecture']} models" if c["runs"] is False else "its header could not be read, so Strata cannot tell what model it is"))
+
+
 def _get(url: str, open_fn):
     doc, _link = MS._read_any(url, open_fn)
     return doc
@@ -173,14 +287,18 @@ def files(repo: str, *, revision: str | None = None, mirror: str | None = None, 
         raise HubError(str(exc)) from None
     sizes, readers, drafts = choices(entries)
     official = repo.split("/", 1)[0] == MS.OFFICIAL_OWNER
-    reason = OWN if official else GATED if gated else None
+    others = foreign(entries)
+    reason = OWN if official else GATED if gated else LAYOUT if others else None
+    if reason is None:
+        check_runs(sizes, base, repo, sha, open_fn)
+        sizes.sort(key=lambda c: (not c["offered"], c["bytes"], c["id"].lower()))
     if reason:
         for c in sizes:
             c["offered"] = False
     tags = [t for t in (info.get("tags") or []) if isinstance(t, str)] if isinstance(info.get("tags"), list) else []
     licence = next((m.group(1) for m in (MS._LICENSE.fullmatch(t) for t in tags) if m), None)
     return {"repo": repo, "url": f"{base}/{repo}", "revision": sha, "official": official, "gated": gated, "license": licence,
-            "no_download": reason, "sizes": sizes, "picture_readers": readers, "draft_layers": drafts, "complete": not cut, "downloaded": False}
+            "no_download": reason, "other_files": others[:5], "sizes": sizes, "picture_readers": readers, "draft_layers": drafts, "complete": not cut, "downloaded": False}
 
 
 def folder_for(dest: Path, repo: str) -> Path:
@@ -213,6 +331,8 @@ def plan(repo: str, revision: str, choice: str, dest: str | os.PathLike, *, mirr
         raise HubError("This is one of Strata's own models: choose it in the model list, where Strata downloads every part it needs.")
     if listing["no_download"] == GATED:
         raise HubError("This repository needs an access request on Hugging Face, so Strata cannot download it.")
+    if listing["no_download"] == LAYOUT:
+        raise HubError(LAYOUT_WORDS.format(", ".join(listing["other_files"][:3])))
     if not pick["offered"]:
         raise HubError(f"{pick['title']} cannot be downloaded: {pick['why_not']}.")
     home = folder_for(Path(dest), listing["repo"])
@@ -243,6 +363,8 @@ def words(result: dict) -> str:
         out.append("One of Strata's own models: choose it in the model list (strata launch), where every part it needs is downloaded.")
     elif result["no_download"] == GATED:
         out.append("This repository needs an access request on Hugging Face: Strata cannot download it.")
+    elif result["no_download"] == LAYOUT:
+        out.append(LAYOUT_WORDS.format(", ".join(result["other_files"][:3])))
     if not result["sizes"]:
         out.append("No .gguf or .strata model file is in this repository.")
     for c in result["sizes"]:

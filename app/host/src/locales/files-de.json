@@ -67,5 +67,10 @@
  "fl66": "Dieses Repository verlangt auf huggingface.co einen Zugriffsantrag, daher kann Strata es nicht herunterladen.",
  "fl67": "Version {0}",
  "fl68": "Seine Entwurfsschicht ({0}) ist nicht dabei.",
- "fl69": "+ Per-Layer-Embeddings ({0}, {1})"
+ "fl69": "+ Per-Layer-Embeddings ({0}, {1})",
+ "fl70": "Dieses Modell besteht aus mehr als .gguf- und .strata-Dateien ({0}): Strata kann nicht erkennen, welche davon eine Größe braucht, und lädt es deshalb nicht von hier herunter.",
+ "fl71": "Strata führt die Art von Modell in diesem Repository nicht aus ({0}).",
+ "fl72": "{0} Größen sind ausgeblendet: Strata führt diese Art von Modell nicht aus ({1}).",
+ "fl73": "{0} Größen sind ausgeblendet: Deren Dateien konnten nicht gelesen werden, daher kann Strata nicht erkennen, welches Modell es ist.",
+ "fl74": "{0} weitere Repositorys sind ausgeblendet: Diese enthalten eine Art von Modell, die Strata nicht ausführt."
 }

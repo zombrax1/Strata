@@ -67,5 +67,10 @@
  "fl66": "Ce dépôt exige une demande d’accès sur huggingface.co, Strata ne peut donc pas le télécharger.",
  "fl67": "Version {0}",
  "fl68": "Sa couche de brouillon ({0}) n’est pas incluse.",
- "fl69": "+ embeddings par couche ({0}, {1})"
+ "fl69": "+ embeddings par couche ({0}, {1})",
+ "fl70": "Ce modèle se compose de plus que des fichiers .gguf et .strata ({0}) : Strata ne peut pas savoir lesquels une taille nécessite, il ne le télécharge donc pas d’ici.",
+ "fl71": "Strata n’exécute pas le type de modèle de ce dépôt ({0}).",
+ "fl72": "{0} tailles sont masquées : Strata n’exécute pas leur type de modèle ({1}).",
+ "fl73": "{0} tailles sont masquées : leurs fichiers n’ont pas pu être lus, Strata ne peut donc pas savoir de quel modèle il s’agit.",
+ "fl74": "{0} autres dépôts sont masqués : ils contiennent un type de modèle que Strata n’exécute pas."
 }

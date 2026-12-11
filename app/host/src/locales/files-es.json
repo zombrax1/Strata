@@ -67,5 +67,10 @@
  "fl66": "Este repositorio exige una solicitud de acceso en huggingface.co, así que Strata no puede descargarlo.",
  "fl67": "Versión {0}",
  "fl68": "Su capa de borrador ({0}) no se incluye.",
- "fl69": "+ embeddings por capa ({0}, {1})"
+ "fl69": "+ embeddings por capa ({0}, {1})",
+ "fl70": "Este modelo está hecho de más que archivos .gguf y .strata ({0}): Strata no puede saber cuáles necesita cada tamaño, así que no lo descarga desde aquí.",
+ "fl71": "Strata no ejecuta el tipo de modelo de este repositorio ({0}).",
+ "fl72": "{0} tamaños están ocultos: Strata no ejecuta su tipo de modelo ({1}).",
+ "fl73": "{0} tamaños están ocultos: no se pudieron leer sus archivos, así que Strata no puede saber qué modelo son.",
+ "fl74": "Hay {0} repositorios más ocultos: contienen un tipo de modelo que Strata no ejecuta."
 }

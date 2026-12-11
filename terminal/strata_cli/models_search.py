@@ -48,19 +48,27 @@ def endpoint(endpoint: str | None = None) -> str:
     return base.strip().rstrip("/") or HF_DEFAULT
 
 
-def urls(base: str, words=(), official: bool = False, page: int = MAX_LIMIT) -> tuple[str, str]:
+#: the fields of each repository the list is asked for: those `full=true` gives that a row uses, and `gguf` (the architecture of its GGUF files)
+EXPAND = ("siblings", "downloads", "likes", "lastModified", "tags", "gated", "gguf")
+_ARCH = re.compile(r"[a-z0-9_]{1,40}")
+
+
+def urls(base: str, words=(), official: bool = False, page: int = MAX_LIMIT, expand: bool = True) -> tuple[str, str]:
     """The two reads: the repositories tagged `strata`, and those with "strata" in the name.  The filters the model list itself takes are sent
     with them, so a match is not lost behind more downloaded repositories: --official as the author, and for the tag read the longest of the
     words as the name search.  The name read already searches for "strata", so its other words are checked here, on every page it returns."""
-    common = {"full": "true", "sort": "downloads", "direction": "-1", "limit": str(page)}
+    common = {"sort": "downloads", "direction": "-1", "limit": str(page)}
+    if not expand:
+        common["full"] = "true"
     if official:
         common["author"] = OFFICIAL_OWNER
     tagged = {"filter": WORD, **common}
     longest = max((w for w in words if w), key=len, default="")
     if longest:
         tagged["search"] = longest
-    return (f"{base}/api/models?" + urllib.parse.urlencode(tagged),
-            f"{base}/api/models?" + urllib.parse.urlencode({"search": WORD, **common}))
+    more = "".join("&" + urllib.parse.urlencode({"expand[]": e}) for e in EXPAND) if expand else ""
+    return (f"{base}/api/models?" + urllib.parse.urlencode(tagged) + more,
+            f"{base}/api/models?" + urllib.parse.urlencode({"search": WORD, **common}) + more)
 
 
 _NEXT = re.compile(r'<([^<>\s]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
@@ -143,6 +151,9 @@ def row(entry, base: str = HF_DEFAULT) -> dict | None:
     names = None
     if isinstance(siblings, list):
         names = [s["rfilename"].lower() for s in siblings if isinstance(s, dict) and isinstance(s.get("rfilename"), str)]
+    gguf = entry.get("gguf") if isinstance(entry.get("gguf"), dict) else {}
+    arch = gguf.get("architecture").strip().lower() if isinstance(gguf.get("architecture"), str) else ""
+    arch = arch if _ARCH.fullmatch(arch) else None
     modified = entry.get("lastModified")
     date = _DATE.match(modified) if isinstance(modified, str) else None
     return {
@@ -157,7 +168,15 @@ def row(entry, base: str = HF_DEFAULT) -> dict | None:
         "license": licence,
         "last_modified": date.group(0) if date else None,
         "gated": bool(entry.get("gated")),
+        "architecture": arch,
+        "runs": None if arch is None else arch in _runnable(),
     }
+
+
+def _runnable() -> frozenset:
+    """The architectures Strata runs: the list `Use local model files` checks a GGUF against (models.IMPORT_ARCHS)."""
+    from strata_control.models import IMPORT_ARCHS
+    return IMPORT_ARCHS
 
 
 def has_model_files(r: dict) -> bool:
@@ -176,8 +195,16 @@ def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show
     wanted = [w.strip().lower() for w in words if w.strip()]
     rows: dict[str, dict] = {}
     incomplete = False
-    for url in urls(base, wanted, official):
-        entries, cut = read_all(url, base, open_fn, max_pages)
+    pair = urls(base, wanted, official)
+    try:
+        first = read_all(pair[0], base, open_fn, max_pages)
+    except SearchError as exc:
+        if "HTTP 400" not in str(exc):
+            raise
+        pair = urls(base, wanted, official, expand=False)     # a mirror that does not take `expand`: the list without architectures
+        first = None
+    for i, url in enumerate(pair):
+        entries, cut = first if (i == 0 and first is not None) else read_all(url, base, open_fn, max_pages)
         incomplete = incomplete or cut
         for entry in entries:
             r = row(entry, base)
@@ -186,15 +213,17 @@ def search(words=(), *, limit: int = DEFAULT_LIMIT, official: bool = False, show
     found = [r for r in rows.values() if all(w in r["repo"].lower() for w in wanted)]
     if official:
         found = [r for r in found if r["official"]]
-    hidden = 0
+    hidden = other = 0
     if not show_all:
         kept = [r for r in found if has_model_files(r)]
         hidden = len(found) - len(kept)
-        found = kept
+        runs = [r for r in kept if r["runs"] is not False]
+        other = len(kept) - len(runs)
+        found = runs
     found.sort(key=lambda r: (not r["official"], -r["downloads"], r["repo"].lower()))
     return {"source": base, "query": {"words": wanted, "official": official, "all": show_all, "limit": limit},
             "repositories": found[:limit], "repository_count": len(found[:limit]), "more": max(0, len(found) - limit),
-            "hidden_without_model_files": hidden, "complete": not incomplete, "downloaded": False,
+            "hidden_without_model_files": hidden, "hidden_not_runnable": other, "complete": not incomplete, "downloaded": False,
             "note": "A list only. A repository that is not official is not checked by Strata."}
 
 
@@ -232,6 +261,8 @@ def words(result: dict) -> str:
         out.append(f"Only the first {MAX_PAGES * MAX_LIMIT:,} repositories of each list were read: a less downloaded match may be missing.")
     if result["hidden_without_model_files"]:
         out.append(f"{result['hidden_without_model_files']} more have no .strata or .gguf file: --all shows them.")
+    if result.get("hidden_not_runnable"):
+        out.append(f"{result['hidden_not_runnable']} more hold a kind of model Strata does not run: --all shows them.")
     out.append("Nothing was downloaded. Official models are set up with `strata launch`.")
     if any(not r["official"] for r in rows):
         out.append("A community repository is somebody else's upload: Strata has not checked its files. Download them yourself, then "
