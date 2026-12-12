@@ -72,5 +72,6 @@
  "fl71": "O Strata não executa o tipo de modelo deste repositório ({0}).",
  "fl72": "{0} tamanhos estão ocultos: o Strata não executa o tipo de modelo deles ({1}).",
  "fl73": "{0} tamanhos estão ocultos: não foi possível ler os arquivos, então o Strata não sabe que modelo são.",
- "fl74": "Mais {0} repositórios estão ocultos: contêm um tipo de modelo que o Strata não executa."
+ "fl74": "Mais {0} repositórios estão ocultos: contêm um tipo de modelo que o Strata não executa.",
+ "fl75": "O arquivo de Loop dele ({0}) não está incluído."
 }

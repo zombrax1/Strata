@@ -128,8 +128,8 @@ def choices(entries) -> tuple[list[dict], list[dict], list[dict]]:
 
     Only a model file is a size.  When the repository has a per-layer embeddings (PLE) table, the model cannot start without one, so every size takes
     one with it (`with`): the smallest that can be downloaded, as the tables are interchangeable (Strata's own default is its smaller Q4 table).  A
-    picture reader or a draft layer is listed apart and not downloaded with the model.  A size with a missing part, or a file without a published
-    SHA-256, is kept with `offered: false` and the reason."""
+    picture reader or a draft layer is listed apart and not downloaded with the model (so is a Loop adapter: `loops`).  A size with a missing part,
+    or a file without a published SHA-256, is kept with `offered: false` and the reason."""
     groups = _groups([f for f in (_file(e) for e in entries) if f is not None])
     tables = sorted((g for g in groups if g["role"] == "ple"), key=lambda g: (not g["offered"], g["bytes"], g["id"].lower()))
     table = tables[0] if tables else None
@@ -151,10 +151,38 @@ def choices(entries) -> tuple[list[dict], list[dict], list[dict]]:
     return out, side("picture"), side("mtp")
 
 
+def _loop(entry) -> dict | None:
+    """The Loop adapter of a Qwen4-family model, when an entry of the tree is one: {name, bytes}.  None for anything else.
+
+    It is the one file of the family that is neither .gguf nor .strata (Qwen4-35B-A3B-Loop.safetensors, 147 MB), and it is optional: the model starts
+    without it, and Strata reads it only when Loop is on.  It is told by its name, as the other companions are here: a .safetensors file with Loop as
+    a word of its name (`strata scan` calls any .safetensors file with "loop" in its name a Loop file, model_scan.role_from_content; this is stricter).
+    A file inside a `pack/` folder belongs to the pack."""
+    if not isinstance(entry, dict) or entry.get("type") != "file":
+        return None
+    path = safe_path(entry.get("path"))
+    if path is None or PurePosixPath(path).parts[0].lower() == "pack":
+        return None
+    name = PurePosixPath(path).name
+    if not name.lower().endswith(".safetensors") or "loop" not in re.split(r"[-_.]", name.lower()):
+        return None
+    lfs = entry.get("lfs") if isinstance(entry.get("lfs"), dict) else {}
+    size = lfs.get("size", entry.get("size"))
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        return None
+    return {"name": name, "bytes": size}
+
+
+def loops(entries) -> list[dict]:
+    """The Loop adapters of the repository ({name, bytes}): listed apart, as a draft layer is, and not downloaded with a size."""
+    return [f for f in (_loop(e) for e in entries) if f is not None]
+
+
 def foreign(entries) -> list[str]:
     """The files that say the model is not a set of .gguf/.strata files, one per size: a `pack/` folder (an NVFP4 Strata pack: experts.bin,
     dense.bin, index.txt, its tokenizer, beside a dense GGUF, the PLE table and the token embedding) or any other large file (.bin, .safetensors ...).
-    Such a model needs files this list cannot pair with a size, so none is offered: a part of it would download and not start."""
+    Such a model needs files this list cannot pair with a size, so none is offered: a part of it would download and not start.
+    A Loop adapter (`_loop`) is not such a file: the model starts without it, so it is listed apart and the sizes stay offered."""
     out = []
     for e in entries:
         if not isinstance(e, dict) or e.get("type") != "file" or not isinstance(e.get("path"), str):
@@ -165,7 +193,7 @@ def foreign(entries) -> list[str]:
         lfs = e.get("lfs") if isinstance(e.get("lfs"), dict) else {}
         size = lfs.get("size", e.get("size"))
         big = isinstance(size, int) and not isinstance(size, bool) and size >= FOREIGN_BYTES
-        if big or PurePosixPath(path).parts[0].lower() == "pack":
+        if (big and _loop(e) is None) or PurePosixPath(path).parts[0].lower() == "pack":
             out.append(path)
     return sorted(out, key=lambda p: (not p.lower().startswith("pack/"), p.lower()))
 
@@ -298,7 +326,8 @@ def files(repo: str, *, revision: str | None = None, mirror: str | None = None, 
     tags = [t for t in (info.get("tags") or []) if isinstance(t, str)] if isinstance(info.get("tags"), list) else []
     licence = next((m.group(1) for m in (MS._LICENSE.fullmatch(t) for t in tags) if m), None)
     return {"repo": repo, "url": f"{base}/{repo}", "revision": sha, "official": official, "gated": gated, "license": licence,
-            "no_download": reason, "other_files": others[:5], "sizes": sizes, "picture_readers": readers, "draft_layers": drafts, "complete": not cut, "downloaded": False}
+            "no_download": reason, "other_files": others[:5], "sizes": sizes, "picture_readers": readers, "draft_layers": drafts, "loop_files": loops(entries),
+            "complete": not cut, "downloaded": False}
 
 
 def folder_for(dest: Path, repo: str) -> Path:
@@ -377,6 +406,8 @@ def words(result: dict) -> str:
         out.append("Picture readers (not downloaded with a size): " + ", ".join(f["name"] for f in result["picture_readers"]))
     if result.get("draft_layers"):
         out.append("Draft layers (not downloaded with a size): " + ", ".join(f["name"] for f in result["draft_layers"]))
+    if result.get("loop_files"):
+        out.append("Loop files (not downloaded with a size): " + ", ".join(f["name"] for f in result["loop_files"]))
     if not result["complete"]:
         out.append("")
         out.append("The repository has more files than were read: some sizes may be missing.")

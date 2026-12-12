@@ -72,6 +72,8 @@ export interface HubFiles {
     sizes: HubSize[];
     picture_readers: { name: string; bytes: number }[];
     draft_layers?: { name: string; bytes: number }[];
+    /** The Loop adapters in the repository (a Qwen4-family model's optional .safetensors file): listed apart, not downloaded with a size. */
+    loop_files?: { name: string; bytes: number }[];
     complete: boolean;
 }
 
@@ -212,6 +214,7 @@ function RepoSizes({ open, repo, onBack, onClose, onUseFiles }: {
   {files && !files.complete ? <p className="small muted">{tr("The repository has more files than were read: some sizes may be missing.")}</p> : null}
   {files?.picture_readers.length && !files.no_download && !queued ? <p className="xs muted">{tr("This downloads the text model. Its picture reader ({0}) is not included.", [files.picture_readers.map(f => f.name).join(', ')])}</p> : null}
   {files?.draft_layers?.length && !files.no_download && !queued ? <p className="xs muted">{tr("Its draft layer ({0}) is not included.", [files.draft_layers.map(f => f.name).join(', ')])}</p> : null}
+  {files?.loop_files?.length && !files.no_download && !queued ? <p className="xs muted">{tr("Its Loop file ({0}) is not included.", [files.loop_files.map(f => f.name).join(', ')])}</p> : null}
   {item ? <ul className="dl-rows hub-repo__download"><DownloadRow item={item} onAction={act}/></ul> : queued ? <p className="small muted" role="status">{tr("Starting the download…")}</p> : null}
   {item?.state === 'done' ? <div className="hub-search__note small" role="status"><Icon name="check" size={16}/><span>{tr("Downloaded. Strata checks the files before it loads them.")}</span></div> : null}
   {!repo.official && files && !files.no_download && !queued ? <p className="xs muted">{tr("Strata checks that each file is the one the repository publishes (its SHA-256). It has not checked what the files are: they are somebody else's upload.")}</p> : null}

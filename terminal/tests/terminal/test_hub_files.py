@@ -226,6 +226,60 @@ class Packs(unittest.TestCase):
         self.assertIsNone(H.files("someone/Model-GGUF", open_fn=Hub(tree=tree), mirror="")["no_download"])
 
 
+class Loop(unittest.TestCase):
+    """A repository of Qwen4-35B-A3B .strata builds can hold the Loop adapter beside them (Qwen4-35B-A3B-Loop.safetensors, 147 MB): the one file of the
+    family that is neither .gguf nor .strata.  It is optional, as the draft layer is: listed apart and not downloaded with a size.  It is no reason to offer
+    no size: a community upload of the three builds, their table and this file offered none of them ("made of more than .gguf and .strata files").
+    The build and table sizes here are stand-ins; the Loop file's is the published one (qwen4_family.FILES)."""
+
+    REPO = "someone/Qwen4-35B-A3B-abliterated-Strata"
+    MODELS = [lfs("Qwen4-35B-A3B-Compact-abliterated.strata", 11_000_000_000, H256("1")),
+              lfs("Qwen4-35B-A3B-Balanced-abliterated.strata", 22_000_000_000, H256("2")),
+              lfs("Qwen4-35B-A3B-Ultra-abliterated.strata", 28_000_000_000, H256("3")),
+              lfs("Qwen4-35B-A3B-PLE-Q4.gguf", 12_000_000_000, H256("4"))]
+    TREE = MODELS + [lfs("Qwen4-35B-A3B-Loop.safetensors", 147_355_424, H256("5")), {"type": "file", "path": "README.md", "size": 900}]
+
+    def test_the_sizes_are_offered_and_the_loop_file_is_listed_apart(self):
+        got = H.files(self.REPO, open_fn=Hub(self.REPO, self.TREE), mirror="")
+        self.assertEqual((got["no_download"], got["other_files"]), (None, []))
+        self.assertEqual([(c["name"], c["offered"], c["bytes"]) for c in got["sizes"]],
+                         [("Qwen4-35B-A3B-Compact-abliterated.strata", True, 23_000_000_000),
+                          ("Qwen4-35B-A3B-Balanced-abliterated.strata", True, 34_000_000_000),
+                          ("Qwen4-35B-A3B-Ultra-abliterated.strata", True, 40_000_000_000)])
+        self.assertEqual(got["loop_files"], [{"name": "Qwen4-35B-A3B-Loop.safetensors", "bytes": 147_355_424}])
+        self.assertNotIn("Loop", json.dumps(got["sizes"]), "no size takes the Loop file with it")
+        said = H.words(got)
+        self.assertIn("Loop files (not downloaded with a size): Qwen4-35B-A3B-Loop.safetensors", said)
+        self.assertNotIn("more than .gguf and .strata files", said)
+
+    def test_the_download_is_the_model_and_its_table(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(H, "_free", lambda path: 10 ** 15):
+            got = H.plan(self.REPO, SHA, "Qwen4-35B-A3B-Compact-abliterated.strata", d, open_fn=Hub(self.REPO, self.TREE), mirror="")
+        self.assertEqual([(f["name"], f["role"], f["sha256"]) for f in got["files"]],
+                         [("Qwen4-35B-A3B-Compact-abliterated.strata", "model", H256("1")), ("Qwen4-35B-A3B-PLE-Q4.gguf", "ple", H256("4"))])
+        self.assertEqual(got["bytes"], 23_000_000_000)
+
+    def test_only_a_loop_adapter_is_let_through(self):
+        for path in ("Qwen4-35B-A3B-Loop.safetensors", "loop.safetensors", "Model_Loop_v2.safetensors", "extras/Qwen4-35B-A3B-Loop.safetensors"):
+            self.assertEqual(H.foreign(self.MODELS + [lfs(path, 147_355_424)]), [], path)
+        for path in ("model.safetensors", "Looper.safetensors", "Qwen4-35B-A3B-Loop.bin", "pack/Qwen4-35B-A3B-Loop.safetensors", "../Loop.safetensors"):
+            self.assertEqual(H.foreign(self.MODELS + [lfs(path, 147_355_424)]), [path], path)
+            self.assertEqual(H.loops(self.MODELS + [lfs(path, 147_355_424)]), [], path)
+
+    def test_another_large_file_beside_the_loop_file_still_offers_nothing(self):
+        tree = self.TREE + [lfs("model.safetensors", 5_000_000_000, H256("6"))]
+        net = Hub(self.REPO, tree)
+        got = H.files(self.REPO, open_fn=net, mirror="")
+        self.assertEqual((got["no_download"], got["other_files"]), ("layout", ["model.safetensors"]))
+        self.assertFalse(any(c["offered"] for c in got["sizes"]))
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(H.HubError, r"more than .gguf and .strata files \(model.safetensors\)"):
+            H.plan(self.REPO, SHA, "Qwen4-35B-A3B-Compact-abliterated.strata", d, open_fn=net, mirror="")
+
+    def test_a_repository_without_one_lists_none(self):
+        self.assertEqual(H.files("someone/Model-GGUF", open_fn=Hub(), mirror="")["loop_files"], [])
+        self.assertNotIn("Loop files", H.words(H.files("someone/Model-GGUF", open_fn=Hub(), mirror="")))
+
+
 class Runs(unittest.TestCase):
     """Only a size whose GGUF header names an architecture Strata runs (the rule of Use local model files) is offered: no list of repositories."""
 

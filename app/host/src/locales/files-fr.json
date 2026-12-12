@@ -72,5 +72,6 @@
  "fl71": "Strata n’exécute pas le type de modèle de ce dépôt ({0}).",
  "fl72": "{0} tailles sont masquées : Strata n’exécute pas leur type de modèle ({1}).",
  "fl73": "{0} tailles sont masquées : leurs fichiers n’ont pas pu être lus, Strata ne peut donc pas savoir de quel modèle il s’agit.",
- "fl74": "{0} autres dépôts sont masqués : ils contiennent un type de modèle que Strata n’exécute pas."
+ "fl74": "{0} autres dépôts sont masqués : ils contiennent un type de modèle que Strata n’exécute pas.",
+ "fl75": "Son fichier Loop ({0}) n’est pas inclus."
 }

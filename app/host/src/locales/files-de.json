@@ -72,5 +72,6 @@
  "fl71": "Strata führt die Art von Modell in diesem Repository nicht aus ({0}).",
  "fl72": "{0} Größen sind ausgeblendet: Strata führt diese Art von Modell nicht aus ({1}).",
  "fl73": "{0} Größen sind ausgeblendet: Deren Dateien konnten nicht gelesen werden, daher kann Strata nicht erkennen, welches Modell es ist.",
- "fl74": "{0} weitere Repositorys sind ausgeblendet: Diese enthalten eine Art von Modell, die Strata nicht ausführt."
+ "fl74": "{0} weitere Repositorys sind ausgeblendet: Diese enthalten eine Art von Modell, die Strata nicht ausführt.",
+ "fl75": "Seine Loop-Datei ({0}) ist nicht dabei."
 }

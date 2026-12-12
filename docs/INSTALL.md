@@ -57,7 +57,9 @@ file, smallest first, with its download size. When the repository has a per-laye
 Qwen4-family model needs beside it, each size downloads it with the model. Before a size is offered, Strata reads the first
 megabyte of its file and checks its architecture, the same check **Use local model files** makes; a size of another kind of
 model is hidden. A repository whose model needs more than `.gguf` and `.strata` files (a `pack/` folder, for example) is
-not downloaded from here, because a part of it would not start. Pick one and press **Download**. The files go into your models folder,
+not downloaded from here, because a part of it would not start. A Loop file (the optional `.safetensors` file of a
+Qwen4-family model) is not such a file: the sizes are offered, and the Loop file is not downloaded with them.
+Pick one and press **Download**. The files go into your models folder,
 in a folder named after the repository, with the same progress, pause and resume as other downloads. Strata checks
 each file against the SHA-256 that Hugging Face publishes for it, and offers no size without one. When the download is
 done, **Use this model** checks the files the way **Use local model files** does. A repository marked **Community** is

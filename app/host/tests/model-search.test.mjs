@@ -119,3 +119,18 @@ test('the size routes and the size view are wired', () => {
   assert.match(dialog, /'\/api\/native\/models\/download', \{ repo: files\.repo, revision: files\.revision, choice: size\.id \}/);
   assert.match(dialog, /<DownloadRow item=\{item\}/);
 });
+
+/* A Loop file (Qwen4-35B-A3B-Loop.safetensors) is optional: Control lists it apart (`loop_files`) and still offers the sizes, and the size view says it is not downloaded. */
+test('a Loop file in the repository is said to be left out, in every language', () => {
+  const dialog = readFileSync(new URL('../src/components/HubModelSearch.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /files\?\.loop_files\?\.length && !files\.no_download && !queued \? <p className="xs muted">\{tr\("Its Loop file \(\{0\}\) is not included\.", \[files\.loop_files\.map\(f => f\.name\)\.join\(', '\)\]\)\}/);
+  const said = lang => Object.entries(JSON.parse(readFileSync(new URL(`../src/locales/files-${lang}.json`, import.meta.url), 'utf8')));
+  const [id] = said('en').find(([, text]) => text === 'Its Loop file ({0}) is not included.') ?? [];
+  assert.ok(id, 'the sentence is in the English catalog');
+  for (const lang of ['zh', 'ja', 'de', 'es', 'ru', 'pt', 'ko', 'fr', 'he']) {
+    const text = Object.fromEntries(said(lang))[id];
+    assert.match(text, /Loop/, `${lang}: Loop keeps its name`);
+    assert.match(text, /\{0\}/, lang);
+    assert.notEqual(text, 'Its Loop file ({0}) is not included.', `${lang} is translated`);
+  }
+});
